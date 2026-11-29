@@ -122,12 +122,14 @@ await parseSpend('ayer comí tacos 120', completer, { today: '2026-11-26' });
   date. It defaults to the UTC date, which is wrong for part of every day outside UTC (in Mexico, UTC is already
   tomorrow from 6 pm), so a server should always pass it.
 - **The model looks dates up instead of counting.** The system prompt gets a small calendar: today and the previous
-  week, each with its weekday in Spanish and English ("2026-11-23  lunes / Monday"). Small models are unreliable at
-  "which date was last Monday?" but fine at finding "lunes" in a list.
+  week, each with its weekday in Spanish and English ("2026-11-23  lunes / Monday"), then tomorrow on its own line.
+  Small models are unreliable at "which date was last Monday?" but fine at finding "lunes" in a list.
 - **No date said → `null` → today.** That's the common case, so it costs no tokens and has no confidence to score.
-- **Only money already spent.** A planned payment ("mañana pago el internet", "voy a pagar la renta") is not an
-  expense: the prompt says so, and any date after `today` that slips through is rejected in code with
-  `reason: 'future_date'`.
+- **Only money already spent.** A planned payment ("mañana pago el internet", "voy a pagar la renta mañana") is not
+  an expense. The model dates it tomorrow from the calendar, and code rejects any date after `today` with
+  `reason: 'future_date'`. The prompt has no "planned payment" rule: it made the model reject real payments (see v7).
+  A plan without a day ("voy a pagar la luz") is saved as an expense, which can be deleted; a rejected real payment
+  is simply lost.
 - **Past dates are checked, not rejected.** A malformed date is a schema violation, like any other off-contract
   output. A date that doesn't exist (2026-02-30) is replaced by today; that, or one over a year old, adds `date` to
   `needs_review`. The date also gets a logprob confidence like the other fields.
@@ -148,6 +150,19 @@ The control "ayer pagué el internet 600" passed, real non-expenses stayed rejec
 friday" was right this time, at 57%, so still flagged). Side effects are borderline categories moving a little:
 "gym" went to 88% Health (flagged under 0.9) and "regalo para mi mamá" went back to Other. That's 2/41 correct
 categories flagged, inside the 5% budget.
+
+Prompt v7 (no "planned payment" rule; tomorrow in the calendar): the voice clips showed v6 rejecting real payments as
+planned. Five repeats of six clips, v6 → v7:
+- "Pay the electricity bill, 850 pesos, bank transfer" rejected 5/5 → 0/5; "le pasé doscientos a mi hermano" rejected
+  1/5 → 0/5. Audio 24/30 → 30/30.
+- Planned payments still rejected 10/10 (now via `future_date`); "ayer pagué el internet", and income, unchanged.
+- Main set 41/41 → 40/41 (twice): "spent some money on coffee" (no amount) went from Food to Other, flagged on
+  category and amount. Hard 12/17 → 10/17: "last friday" got 2026-11-18 at 78–82%, around the 0.8 threshold, so not
+  always flagged; the rest are borderline categories.
+- What didn't work: tightening the v6 rule to "a future word is required". Placed next to `is_expense false`, its
+  examples of payments already made read as examples to reject (audio 20/30). Moved to the expense branch, it fixed
+  audio but rejected "vuelo a cancún" as planned and pulled "gym" and "coffee" to Other. Tomorrow at the top of the
+  calendar shifted "hace 3 días" by one day, so it sits on its own line below.
 
 ## Trace: keeping the raw evidence
 
