@@ -49,8 +49,9 @@ function weekday(date: string): number {
 }
 
 /**
- * The date block appended to the system prompt: today plus the previous week, each day with its weekday in Spanish
- * and English. The model looks a date up here instead of counting backwards, which small models get wrong.
+ * The date block appended to the system prompt: today and the previous week, then tomorrow on its own line, each
+ * day with its weekday in Spanish and English. The model looks a date up here instead of counting backwards, which small models get wrong.
+ * Tomorrow is listed so "mañana pago…" gets a future date, which `parse` rejects as `future_date`.
  */
 export function dateContext(today: string): string {
   if (!isIsoDate(today)) throw new Error(`Not a YYYY-MM-DD date: ${today}`);
@@ -62,5 +63,11 @@ export function dateContext(today: string): string {
     const label = labels[i] ? `  (${labels[i]})` : '';
     lines.push(`  ${day}  ${WEEKDAYS_ES[w]} / ${WEEKDAYS_EN[w]}${label}`);
   }
-  return `Calendar (the user's local dates, most recent first):\n${lines.join('\n')}`;
+  const tomorrow = addDays(today, 1);
+  const w = weekday(tomorrow);
+  // Listed apart, after the past days: at the top it shifted "hace 3 días" by one in the evals.
+  return (
+    `Calendar (the user's local dates, most recent first):\n${lines.join('\n')}\n\n` +
+    `Tomorrow ("mañana" / "tomorrow"): ${tomorrow}  ${WEEKDAYS_ES[w]} / ${WEEKDAYS_EN[w]}`
+  );
 }
