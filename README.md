@@ -8,6 +8,9 @@ Turns a spoken or typed expense into a validated record:
 { amount: 18000, category: "Food", payment_method: "Cash", description: "Hamburguesas", date: "2026-11-26" }
 ```
 
+**Try it live:** [controla-be.vercel.app](https://controla-be.vercel.app). Type or record an expense and see the record, the
+confidence for each field, and what the transcriber heard, word by word. It's a dry run, so nothing is saved.
+
 This is the AI core of **Controla**, a personal finance app I'm building where you tap a home-screen widget, say what you spent, and it's logged. The app itself is private; this module is extracted so the interesting part can be read, run and tested on its own.
 
 Controla is also my hands-on lab for AI engineering. Each concept I learn (structured output, validation, evals, and next tool calling and on-device models) gets shipped here instead of staying in a tutorial.
