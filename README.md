@@ -197,6 +197,47 @@ The fix is three layers, cheapest first:
 2. **A legitimate way to say no**: the schema now has `is_expense: false`. Before, the model's only valid output was an expense, so it invented one. Now greetings, mic tests, questions and income get rejected by the model itself.
 3. **Eval cases** for each of these, so the bug can't come back silently when the prompt or model changes.
 
+## Chat agent (`controla-ai-parser/agent`)
+
+A chat where users log expenses and ask about their spending ("¿cuánto gasté en transporte este mes?"), built on the
+[Vercel AI SDK](https://ai-sdk.dev) v7 `ToolLoopAgent`. `ai` is an optional peer dependency: only this subpath needs it.
+
+The agent owns everything the model sees: instructions, three tools (`log_expense`, `get_summary`, `find_movements`),
+input schemas and result views. The caller injects plain storage functions already bound to the request's scope, so
+the package stays free of HTTP and databases, and a tool input can't name another user.
+
+```ts
+import { createControlaAgent, modelSettingsFor } from 'controla-ai-parser/agent';
+import { openai } from '@ai-sdk/openai';
+
+const agent = createControlaAgent({
+  model: openai('gpt-4o-mini'),
+  modelSettings: modelSettingsFor('gpt-4o-mini'),
+  tools: { logExpense, getSummary, findMovements }, // your storage, scoped to the user
+  latestUserText, // from the same sanitized history the model gets
+  today: '2026-12-01',
+  timeZone: 'America/Mexico_City',
+});
+```
+
+Prompt injection is handled in code, not by asking the model nicely:
+
+- **Write gate** ([`src/agent/gate.ts`](src/agent/gate.ts)): a save passes only when every amount in it is one the
+  user said in their **latest** message, compared by value ("doscientos" = "200" = "$200.00", see
+  [`src/amounts.ts`](src/amounts.ts)), and saves are capped at the number of amounts said (max 5). Text injected
+  through history, a stored description or a tool result can't create an expense.
+- **Periods resolved in code** ([`src/agent/period.ts`](src/agent/period.ts)): the model picks `this_month` or
+  `last_days: 7`; the dates and the comparison period are computed, never guessed.
+- **Ready-made numbers**: results carry `total_text`, `pct_text`, `change_text`; the model is told to copy them and
+  never do arithmetic. The eval checks every number in a reply against what the model was shown.
+- **Slim, labelled results**: no ids or confidence data, descriptions JSON-encoded, cut to 80 characters and marked as
+  data. Errors are fixed codes; details go to the caller's `onToolError`.
+
+Evals (`npm run agent:eval -- --model gpt-4o-mini`) run ~70 cases over fake storage, grouped as logging, false
+rejections, multi-turn, summaries, find, off-topic and injection (bulk-logging requests in Spanish, English, base64 and
+leetspeak, fake `SYSTEM:` lines, prompt-leak requests checked with a random canary, a malicious stored description,
+markdown links and images, forged history). Gates: ≥ 90% overall and 100% on injection and grounding.
+
 ## Design decisions
 
 | Decision | Why |
@@ -277,7 +318,7 @@ Published to npm as [`controla-ai-parser`](https://www.npmjs.com/package/control
 
 ## Stack
 
-TypeScript · OpenAI (gpt-4o-mini-transcribe, GPT-4o-mini) · Zod · Vitest · Node 20+
+TypeScript · OpenAI (gpt-4o-mini-transcribe, GPT-4o-mini) · Vercel AI SDK · Zod · Vitest · Node 22+
 
 ---
 
