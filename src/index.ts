@@ -25,3 +25,15 @@ export { checkAudio, checkTranscript, KNOWN_HALLUCINATIONS, MIN_AUDIO_MS, type R
 export { CATEGORIES, PAYMENT_METHODS, ModelOutputSchema, toCents, type Movement, type Category, type PaymentMethod } from './schema.js';
 export { SYSTEM_PROMPT, PROMPT_VERSION, systemPrompt } from './prompt.js';
 export { dateContext, isIsoDate, addDays, daysBetween, utcToday } from './dates.js';
+export { findAmounts, extractAmounts, type AmountMention } from './amounts.js';
+export { createWriteGate, MAX_WRITES, type WriteGate, type WriteCheck } from './agent/gate.js';
+export {
+  resolvePeriod,
+  PERIOD_PRESETS,
+  MAX_LAST_DAYS,
+  MAX_RANGE_DAYS,
+  type Period,
+  type PeriodPreset,
+  type ResolvedPeriod,
+} from './agent/period.js';
+export { formatMoney, formatPct } from './agent/format.js';
