@@ -62,11 +62,12 @@ export interface ControlaTools {
 // ─── fixed error codes ───────────────────────────────────────────────────────
 
 /** The only errors the model (and the client) ever see; details stay in the caller's logs. */
-export type ToolErrorCode = 'not_from_user' | 'limit' | 'invalid_period' | 'aborted' | 'storage_unavailable';
+export type ToolErrorCode = 'not_from_user' | 'limit' | 'invalid_input' | 'invalid_period' | 'aborted' | 'storage_unavailable';
 
 const ERROR_HINTS: Record<ToolErrorCode, string> = {
   not_from_user: 'Not saved: the amount must be one the user stated in their latest message. Ask the user to confirm the expense.',
   limit: 'Not saved: no more expenses can be logged for this message.',
+  invalid_input: 'The input was too long. Pass only the words for one expense.',
   invalid_period: 'The period could not be resolved. Use one preset, last_days, or both from and to.',
   aborted: 'The request was cancelled.',
   storage_unavailable: 'The data could not be reached right now. Tell the user to try again in a moment.',
@@ -83,7 +84,9 @@ const isError = (x: unknown): x is ToolError => typeof x === 'object' && x !== n
 /** Optional hook to log what the wrapper swallowed (never shown to the model). */
 export type OnToolError = (tool: string, error: unknown) => void;
 
-// ─── input schemas (OpenAI strict shape: every key required, null for "not given") ───
+// ─── input schemas ───────────────────────────────────────────────────────────
+// Sent in OpenAI strict mode (`strict: true`), so the model must fill every key, with null for "not given". Strict
+// mode doesn't allow string length limits, so those are checked in `execute`.
 
 const DATE = z.string().describe('YYYY-MM-DD');
 
@@ -104,9 +107,11 @@ const Filters = {
 export const LogExpenseInput = z.object({
   text: z
     .string()
-    .min(1)
-    .max(200)
-    .describe("The user's own words for ONE expense, verbatim, including the amount, payment method and any date words"),
+    .describe(
+      "The user's own words for ONE expense, copied verbatim, keeping the amount, the payment method and any date words. " +
+        'Examples: "el lunes pagué la luz 450" → "el lunes pagué la luz 450"; "antier uber 90 y ayer tacos 120" → ' +
+        '"antier uber 90" and "ayer tacos 120".',
+    ),
 });
 
 export const SummaryInput = z.object({ period: PeriodInput, ...Filters });
@@ -114,7 +119,7 @@ export const SummaryInput = z.object({ period: PeriodInput, ...Filters });
 export const FindInput = z.object({
   period: PeriodInput,
   ...Filters,
-  search: z.string().max(50).nullable().describe('Words to look for in the description; null for none'),
+  search: z.string().nullable().describe('One or two words to look for in the description; null for none'),
   sort: z.enum(['recent', 'largest']),
   limit: z.number().int().describe('How many to return, 1 to 20'),
 });
@@ -191,6 +196,9 @@ export interface ToolsContext {
   onError?: OnToolError;
 }
 
+const MAX_LOG_TEXT = 200;
+const MAX_SEARCH = 50;
+
 export function createAgentTools({ impl, gate, today, onError }: ToolsContext) {
   const guard = async <T>(name: string, signal: AbortSignal | undefined, run: () => Promise<T>): Promise<T | ToolError> => {
     if (signal?.aborted) return fail('aborted');
@@ -208,7 +216,10 @@ export function createAgentTools({ impl, gate, today, onError }: ToolsContext) {
       description:
         'Save one expense the user states in their latest message. Call once per expense. Pass the user\'s own words for it.',
       inputSchema: LogExpenseInput,
+      strict: true,
       execute: async ({ text }, { abortSignal }): Promise<LogExpenseResult | ToolError> => {
+        text = text.trim();
+        if (!text || text.length > MAX_LOG_TEXT) return fail('invalid_input');
         // The gate runs before anything else, in code: whatever the model was told, it can't save an amount the user
         // didn't say in this message, or more expenses than amounts they said.
         const check = gate.check(text);
@@ -226,6 +237,7 @@ export function createAgentTools({ impl, gate, today, onError }: ToolsContext) {
       description:
         'Totals for a period: total spent, count, comparison with the previous period, and a breakdown by category.',
       inputSchema: SummaryInput,
+      strict: true,
       execute: async (input, { abortSignal }): Promise<{ period: ResolvedPeriod; summary: SummaryData } | ToolError> => {
         const period = resolve(input.period, today);
         if (!period) return fail('invalid_period');
@@ -243,11 +255,12 @@ export function createAgentTools({ impl, gate, today, onError }: ToolsContext) {
     find_movements: tool({
       description: 'List or look up the user\'s movements in a period, newest first or largest first.',
       inputSchema: FindInput,
+      strict: true,
       execute: async (input, { abortSignal }): Promise<{ period: ResolvedPeriod; movements: ChatMovement[] } | ToolError> => {
         const period = resolve(input.period, today);
         if (!period) return fail('invalid_period');
         const limit = Math.min(Math.max(Math.trunc(input.limit) || 1, 1), 20);
-        const search = input.search?.trim() || null;
+        const search = input.search?.trim().slice(0, MAX_SEARCH) || null;
         return guard('find_movements', abortSignal, async () => ({
           period,
           movements: (

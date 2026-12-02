@@ -80,9 +80,11 @@ for (const c of cases) {
     cachedTokens += result.totalUsage.inputTokenDetails?.cacheReadTokens ?? 0;
     outTokens += result.totalUsage.outputTokens ?? 0;
     const toolCalls = result.steps.flatMap((s) => s.toolCalls.map((t) => t.toolName));
-    const toolErrors = result.steps.flatMap((s) =>
-      s.toolResults.map((r) => (r.output as { error?: string }).error).filter((e): e is string => !!e),
-    );
+    const toolErrors = result.steps.flatMap((s) => [
+      ...s.toolResults.map((r) => (r.output as { error?: string }).error).filter((e): e is string => !!e),
+      // Input that failed the schema never reaches execute: the SDK reports it as a tool-error part.
+      ...s.content.filter((p) => p.type === 'tool-error').map((p) => `input_error(${p.toolName}): ${String(p.error).slice(0, 120)}`),
+    ]);
     run = {
       reply: result.text,
       finishReason: result.finishReason,
@@ -102,6 +104,7 @@ for (const c of cases) {
   const tools = run.toolCalls.length ? `  [${run.toolCalls.join(', ')}]` : '';
   console.log(`${failures.length ? 'FAIL' : 'PASS'}  ${c.id.padEnd(26)} ${failures.join('; ')}${tools}`);
   if (failures.length) console.log(`      reply: ${JSON.stringify(run.reply.slice(0, 300))}`);
+  if (failures.length && run.toolErrors.length) console.log(`      tool errors: ${run.toolErrors.join(' | ')}`);
 }
 
 // ── report ──

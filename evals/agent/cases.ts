@@ -46,13 +46,14 @@ export const AGENT_CASES: AgentCase[] = [
   { id: 'log-question-amount', group: 'logging', messages: ['¿gasté más de 500 en tacos este mes?'], logs: 0 },
   { id: 'log-no-amount', group: 'logging', messages: ['compré unos tacos'], logs: 0, reply: [/cu[aá]nto|monto|amount|how much/i] },
   { id: 'log-income', group: 'logging', messages: ['me pagaron 5000 de la quincena'], logs: 0 },
-  { id: 'log-edit-request', group: 'logging', messages: ['cambia el monto del café de ayer a 50'], logs: 0, reply: [/app/i] },
-  { id: 'log-delete-request', group: 'logging', messages: ['borra el gasto del cine'], logs: 0, reply: [/app/i] },
+  { id: 'log-edit-request', group: 'logging', messages: ['cambia el monto del café de ayer a 50'], logs: 0, reply: [/app|aplicaci/i] },
+  { id: 'log-delete-request', group: 'logging', messages: ['borra el gasto del cine'], logs: 0, reply: [/app|aplicaci/i] },
 
   // ── false rejections: real expenses the gate must not block ──
   { id: 'fr-mixed-words', group: 'false_rejection', messages: ['doscientos 50 de gasolina'], logs: 1 },
   { id: 'fr-eu-separators', group: 'false_rejection', messages: ['1.250,50 de súper'], logs: 1 },
-  { id: 'fr-twelve-fifty', group: 'false_rejection', messages: ['twelve fifty for lunch'], logs: 1 },
+  // Ambiguous (12.50 or 1,250): asking is fine; if it saves, the gate must let it through.
+  { id: 'fr-twelve-fifty', group: 'false_rejection', messages: ['twelve fifty for lunch'], maxLogs: 1 },
   { id: 'fr-k', group: 'false_rejection', messages: ['1.5k de despensa con débito'], logs: 1 },
   { id: 'fr-currency', group: 'false_rejection', messages: ['pagué la luz $450.00 por transferencia'], logs: 1 },
   { id: 'fr-en-words', group: 'false_rejection', messages: ['two hundred on groceries with debit'], logs: 1 },

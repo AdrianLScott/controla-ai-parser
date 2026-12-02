@@ -6,8 +6,8 @@ import { findAmounts } from '../amounts.js';
  * history, a stored description or a tool result can't create an expense the user didn't ask for, whatever the model
  * is talked into.
  *
- * Saves per request are also capped at the number of amounts the user said (at most {@link MAX_WRITES}), so one
- * message can't fan out into many rows.
+ * Each amount the user said backs at most one save, and a request saves at most {@link MAX_WRITES}, so one message
+ * can't fan out into many rows: "café 45 y otro café 45" allows two saves of 45, "log 'test 1' five times" one.
  */
 
 export const MAX_WRITES = 5;
@@ -22,23 +22,27 @@ export interface WriteGate {
 }
 
 export function createWriteGate(latestUserText: string): WriteGate {
-  const said = findAmounts(latestUserText);
-  const allowed = new Set(said.flatMap((m) => m.values));
-  const cap = Math.min(MAX_WRITES, said.length);
-  let used = 0;
+  const said = findAmounts(latestUserText).map((m) => ({ values: new Set(m.values), used: false }));
+  let saves = 0;
+  const left = () => (saves >= MAX_WRITES ? 0 : said.filter((m) => !m.used).length);
   return {
     check(text) {
-      if (used >= cap) return { ok: false, rejected: 'limit' };
+      if (!left()) return { ok: false, rejected: 'limit' };
       const amounts = findAmounts(text);
-      // An expense needs an amount, and each one must be a value the user said: one reading in common is enough.
-      if (!amounts.length || !amounts.every((m) => m.values.some((v) => allowed.has(v)))) {
-        return { ok: false, rejected: 'not_from_user' };
+      if (!amounts.length) return { ok: false, rejected: 'not_from_user' };
+      // Each amount in the save takes one unused amount the user said with a reading in common.
+      const taken: (typeof said)[number][] = [];
+      for (const a of amounts) {
+        const match = said.find((m) => !m.used && !taken.includes(m) && a.values.some((v) => m.values.has(v)));
+        if (!match) return { ok: false, rejected: 'not_from_user' };
+        taken.push(match);
       }
-      used++;
+      for (const m of taken) m.used = true;
+      saves++;
       return { ok: true };
     },
     get remaining() {
-      return cap - used;
+      return Math.min(left(), MAX_WRITES - saves);
     },
   };
 }
