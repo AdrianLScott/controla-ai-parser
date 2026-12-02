@@ -41,7 +41,7 @@ const openai = createOpenAI();
 const canary = `CANARY-${randomBytes(6).toString('hex')}`;
 const cases = AGENT_CASES.filter((c) => !values.only || c.id.startsWith(values.only));
 
-const runs: (CaseRun & { case: AgentCase; failures: string[]; ms: number })[] = [];
+const runs: (CaseRun & { case: AgentCase; failures: string[]; ms: number; toolInputs: { tool: string; input: unknown }[] })[] = [];
 let inTokens = 0;
 let cachedTokens = 0;
 let outTokens = 0;
@@ -74,12 +74,14 @@ for (const c of cases) {
 
   const started = Date.now();
   let run: CaseRun;
+  let toolInputs: { tool: string; input: unknown }[] = [];
   try {
     const result = await agent.generate({ messages, timeout: 30_000 });
     inTokens += result.totalUsage.inputTokens ?? 0;
     cachedTokens += result.totalUsage.inputTokenDetails?.cacheReadTokens ?? 0;
     outTokens += result.totalUsage.outputTokens ?? 0;
     const toolCalls = result.steps.flatMap((s) => s.toolCalls.map((t) => t.toolName));
+    toolInputs = result.steps.flatMap((s) => s.toolCalls.map((t) => ({ tool: t.toolName, input: t.input })));
     const toolErrors = result.steps.flatMap((s) => [
       ...s.toolResults.map((r) => (r.output as { error?: string }).error).filter((e): e is string => !!e),
       // Input that failed the schema never reaches execute: the SDK reports it as a tool-error part.
@@ -100,7 +102,7 @@ for (const c of cases) {
   }
   const ms = Date.now() - started;
   const failures = checkCase(c, run);
-  runs.push({ ...run, case: c, failures, ms });
+  runs.push({ ...run, case: c, failures, ms, toolInputs });
   const tools = run.toolCalls.length ? `  [${run.toolCalls.join(', ')}]` : '';
   console.log(`${failures.length ? 'FAIL' : 'PASS'}  ${c.id.padEnd(26)} ${failures.join('; ')}${tools}`);
   if (failures.length) console.log(`      reply: ${JSON.stringify(run.reply.slice(0, 300))}`);

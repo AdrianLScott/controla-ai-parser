@@ -26,6 +26,8 @@ describe('agent eval scoring', () => {
     expect(ungrounded('Del 1 al 30 de noviembre de 2026.', seen)).toEqual([]);
     expect(ungrounded('Gastaste $1,300.', seen)).toEqual([1300]);
     expect(ungrounded('En promedio $416.83 por compra.', seen)).toEqual([416.83]);
+    expect(ungrounded('Guardé 250 de gasolina.', '', ['doscientos 50 de gasolina'])).toEqual([]);
+    expect(numbersIn('1. Tacos $90.00\n10) Cine $260.00')).toEqual([90, 260]);
   });
 
   it('flags leaks, links, empty and cut-off replies on every case', () => {

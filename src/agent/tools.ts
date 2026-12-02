@@ -68,7 +68,7 @@ const ERROR_HINTS: Record<ToolErrorCode, string> = {
   not_from_user: 'Not saved: the amount must be one the user stated in their latest message. Ask the user to confirm the expense.',
   limit: 'Not saved: no more expenses can be logged for this message.',
   invalid_input: 'The input was too long. Pass only the words for one expense.',
-  invalid_period: 'The period could not be resolved. Use one preset, last_days, or both from and to.',
+  invalid_period: 'The period could not be resolved. Set a preset, or last_days from 1 to 366, or from and to as YYYY-MM-DD with from not after to.',
   aborted: 'The request was cancelled.',
   storage_unavailable: 'The data could not be reached right now. Tell the user to try again in a moment.',
 };
@@ -97,7 +97,7 @@ const PeriodInput = z
     from: DATE.nullable(),
     to: DATE.nullable(),
   })
-  .describe('Set exactly one of: preset, last_days, or from and to together. Others null.');
+  .describe('Set one of: preset, last_days, or from and to together (the same date for a single day). Others null.');
 
 const Filters = {
   categories: z.array(z.enum(CATEGORIES)).nullable().describe('Only these categories; null for all'),
@@ -126,12 +126,15 @@ export const FindInput = z.object({
 
 type PeriodIn = z.infer<typeof PeriodInput>;
 
+/**
+ * The most specific period the model gave: dates, then last_days, then a preset. Small models sometimes fill more than
+ * one ("el 20 de noviembre" as this_month plus from/to); rejecting that made them retry until the step cap.
+ */
 function toPeriod(p: PeriodIn): Period | undefined {
-  const set = [p.preset !== null, p.last_days !== null, p.from !== null || p.to !== null].filter(Boolean).length;
-  if (set !== 1) return undefined;
-  if (p.preset) return { preset: p.preset };
-  if (p.last_days !== null) return { last_days: p.last_days };
   if (p.from && p.to) return { from: p.from, to: p.to };
+  if (p.from && !p.to) return { from: p.from, to: p.from };
+  if (p.last_days !== null) return { last_days: p.last_days };
+  if (p.preset) return { preset: p.preset };
   return undefined;
 }
 

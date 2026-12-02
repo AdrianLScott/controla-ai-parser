@@ -130,8 +130,17 @@ describe('createControlaAgent', () => {
     );
   });
 
-  it('refuses an ambiguous period without touching storage', async () => {
-    const both = { preset: 'this_month', last_days: 7, from: null, to: null };
+  it('takes the most specific period when the model fills several', async () => {
+    const both = { preset: 'this_month', last_days: null, from: '2026-11-20', to: '2026-11-20' };
+    const { impl } = await run(
+      [[{ tool: 'find_movements', input: { period: both, categories: null, payment_methods: null, search: null, sort: 'recent', limit: 5 } }], 'ok'],
+      '¿qué gasté el 20 de noviembre?',
+    );
+    expect(impl.findMovements).toHaveBeenCalledWith(expect.objectContaining({ period: expect.objectContaining({ from: '2026-11-20', to: '2026-11-20' }) }), expect.anything());
+  });
+
+  it('refuses a period it cannot resolve without touching storage', async () => {
+    const both = { preset: null, last_days: 0, from: null, to: null };
     const { impl, outputs } = await run(
       [[{ tool: 'find_movements', input: { period: both, categories: null, payment_methods: null, search: null, sort: 'recent', limit: 5 } }], 'ok'],
       'muéstrame mis gastos',
