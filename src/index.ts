@@ -26,7 +26,7 @@ export { CATEGORIES, PAYMENT_METHODS, ModelOutputSchema, toCents, type Movement,
 export { SYSTEM_PROMPT, PROMPT_VERSION, systemPrompt } from './prompt.js';
 export { dateContext, isIsoDate, addDays, daysBetween, utcToday } from './dates.js';
 export { findAmounts, extractAmounts, type AmountMention } from './amounts.js';
-export { createWriteGate, MAX_WRITES, type WriteGate, type WriteCheck } from './agent/gate.js';
+export { createWriteGate, MAX_WRITES, type WriteGate, type WriteCheck, type WriteRejection } from './agent/gate.js';
 export {
   resolvePeriod,
   PERIOD_PRESETS,

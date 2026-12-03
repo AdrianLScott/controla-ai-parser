@@ -14,9 +14,18 @@ export type RejectReason =
   | 'invalid_json'
   | 'schema_violation'
   | 'not_an_expense'
-  | 'future_date';
+  | 'future_date'
+  | 'foreign_currency';
 
-export type GuardResult = { ok: true; text: string } | { ok: false; reason: RejectReason };
+export type GuardResult = { ok: true; text: string } | { ok: false; reason: RejectReason; detail?: string };
+
+/**
+ * Explicit foreign currencies. Amounts are stored as pesos with no currency column yet, so "12 dollars" would be saved
+ * as 12 pesos: wrong in every total. Refused until the app has currencies. A bare "$" is the peso sign in Mexico and
+ * passes; so do "pesos", "MXN" and "centavos".
+ */
+const FOREIGN_CURRENCY =
+  /(?<![\p{L}\d])(dollars?|d[oó]lar(es)?|usd|us\$|u\$s|bucks|euros?|eur|libras? esterlinas?|pounds? sterling|gbp|yenes|yen|jpy|quetzal(es)?)(?![\p{L}])|[€£¥]/iu;
 
 /** Recordings shorter than this are almost always accidental taps. */
 export const MIN_AUDIO_MS = 800;
@@ -44,6 +53,9 @@ export function checkTranscript(raw: string): GuardResult {
 
   if (text.length === 0 || NO_CONTENT.test(text)) return { ok: false, reason: 'empty_transcript' };
   if (KNOWN_HALLUCINATIONS.some((re) => re.test(text))) return { ok: false, reason: 'known_hallucination' };
+
+  const currency = FOREIGN_CURRENCY.exec(text);
+  if (currency) return { ok: false, reason: 'foreign_currency', detail: currency[0] };
 
   // "tacos" alone can't be an expense record; "tacos 300" or "uber 25" can.
   const words = text.split(' ').filter((w) => /\p{L}|\d/u.test(w));

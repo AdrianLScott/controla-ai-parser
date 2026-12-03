@@ -39,3 +39,28 @@ describe('checkAudio', () => {
     expect(checkAudio(2400).ok).toBe(true);
   });
 });
+
+describe('foreign currency', () => {
+  it('refuses amounts in an explicit foreign currency', () => {
+    for (const text of [
+      'spent 12 dollars and 50 cents on lunch',
+      'uber 15 usd',
+      'cena 40 dólares',
+      'hotel 120 dolares con crédito',
+      'café 3 euros',
+      'museo €15',
+      'taxi US$20',
+      'lunch 20 bucks',
+    ]) {
+      const r = checkTranscript(text);
+      expect(r, text).toMatchObject({ ok: false, reason: 'foreign_currency' });
+    }
+  });
+
+  it('passes pesos, the bare $ sign and words that only contain a currency', () => {
+    for (const text of ['oxxo $85', 'súper 1,250 pesos', 'renta 8000 MXN', 'propina 50 centavos', 'eurodance concierto 300', 'pagué el yenga 100']) {
+      expect(checkTranscript(text), text).toMatchObject({ ok: true });
+    }
+  });
+});
+
