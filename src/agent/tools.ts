@@ -126,8 +126,9 @@ export const LogExpenseInput = z.object({
     .string()
     .describe(
       "The user's own words for ONE expense, copied verbatim, keeping the amount, the payment method and any date words. " +
-        'Examples: "el lunes pagué la luz 450" → "el lunes pagué la luz 450"; "antier uber 90 y ayer tacos 120" → ' +
-        '"antier uber 90" and "ayer tacos 120".',
+        'Amounts in words or in any currency are fine as written. Examples: "el lunes pagué la luz 450" → ' +
+        '"el lunes pagué la luz 450"; "antier uber 90 y ayer tacos 120" → "antier uber 90" and "ayer tacos 120"; ' +
+        '"two hundred on groceries with debit" → "two hundred on groceries with debit".',
     ),
 });
 

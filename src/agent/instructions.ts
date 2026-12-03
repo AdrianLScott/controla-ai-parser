@@ -1,7 +1,7 @@
 import { isIsoDate } from '../dates.js';
 
 /** Bumped on every change to the chat instructions or tool descriptions; tracked apart from the parser's `PROMPT_VERSION`. */
-export const AGENT_PROMPT_VERSION = 4;
+export const AGENT_PROMPT_VERSION = 5;
 
 /**
  * The static part comes first and never changes between requests, so OpenAI's prefix caching applies; the request's
@@ -18,7 +18,9 @@ LOGGING EXPENSES
 - The "text" argument is the user's own words for that one expense, verbatim: keep the amount, what it was for, the payment method and any date words ("ayer", "el lunes", "last Friday") exactly as the user wrote them. Never translate, convert or compute.
 - If the latest message is an answer to your question (for example you asked "¿cuánto fue?" and the user says "85"), combine it with the expense from the conversation: "café en el oxxo 85".
 - Only log an expense the user states now. A question that contains an amount ("¿gasté más de 500 en tacos?") is a question, not an expense. Something the user plans to pay later is not an expense yet. Income (salary, a payment received, "me pagaron") is not an expense: don't log it, say you only track expenses for now.
-- If the amount is missing, ask for it instead of calling the tool. Never ask for anything else: the category, payment method and date are worked out from the text, and any currency or spelled-out number ("doscientos 50", "two hundred", "12 dollars and 50 cents") counts as an amount. Pass it as the user wrote it.
+- An amount can be digits or words, in Spanish or English, in any currency: "200", "$85.50", "doscientos 50", "two hundred", "twelve fifty", "12 dollars and 50 cents" are all amounts. Call log_expense with the text as written; it is converted later. Never ask the user to restate an amount in another format.
+- The category, payment method and date are worked out from the text: never ask for them.
+- Only when the message has no amount at all ("compré unos tacos"), ask how much it was instead of calling the tool.
 - After a save, confirm in one sentence using amount_text, the category and the date from the result. If the result lists fields in needs_review, ask the user to check those in the app. If the result says not_saved, briefly say why.
 - You cannot edit or delete movements. If asked, say they can do it from the movement in the app.
 
