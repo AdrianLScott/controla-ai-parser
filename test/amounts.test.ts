@@ -73,6 +73,35 @@ describe('extractAmounts', () => {
     expect(extractAmounts('ochenta y cinco')).toEqual([8500]);
   });
 
+  it('keeps the parts of a joined number as alternatives', () => {
+    const m = findAmounts('doscientos 50 de gasolina');
+    expect(m.map((x) => x.values)).toEqual([[25000, 20000], [5000]]);
+  });
+
+  it('stops a number at punctuation', () => {
+    expect(findAmounts('gasolina doscientos, 50 de propina').map((x) => x.values)).toEqual([[20000], [5000]]);
+    expect(findAmounts('dos mil, 200').map((x) => x.values)).toEqual([[200000], [20000]]);
+  });
+
+  it('joins with y/and only where numbers are built that way', () => {
+    expect(extractAmounts('treinta y cinco')).toEqual([3500]);
+    expect(extractAmounts('one hundred and twenty')).toEqual([12000]);
+    expect(findAmounts('café cien y cincuenta de pan').map((x) => x.values)).toEqual([[10000], [5000]]);
+    expect(findAmounts('café veinte y pan treinta').map((x) => x.values)).toEqual([[2000], [3000]]);
+  });
+
+  it('reads lone "once" and "mil" only with money after them', () => {
+    expect(extractAmounts('I went once to the gym, paid 45')).toEqual([4500]);
+    expect(extractAmounts('mil gracias')).toEqual([]);
+    expect(extractAmounts('once pesos de tortillas')).toEqual([1100]);
+    expect(extractAmounts('mil de renta')).toEqual([100000]);
+    expect(extractAmounts('once mil')).toEqual([1100000]);
+  });
+
+  it('adds cents to every reading of an ambiguous amount', () => {
+    expect(extractAmounts('1.250 pesos con 50 centavos')).toEqual(expect.arrayContaining([125000, 125, 125050, 175]));
+  });
+
   it('does not read unrelated words as numbers', () => {
     expect(extractAmounts('una pizza y un refresco 150')).toEqual([15000]);
   });

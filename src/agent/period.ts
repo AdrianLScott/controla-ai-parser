@@ -41,6 +41,7 @@ export const MAX_RANGE_DAYS = 3660;
 /** Throws a `RangeError` for a period that can't be resolved; the tool layer turns it into a fixed error code. */
 export function resolvePeriod(period: Period, today: string): ResolvedPeriod {
   if (!isIsoDate(today)) throw new RangeError(`Not a YYYY-MM-DD date: ${today}`);
+  if (typeof period !== 'object' || period === null) throw new RangeError('period must be an object');
 
   if ('last_days' in period) {
     const n = period.last_days;

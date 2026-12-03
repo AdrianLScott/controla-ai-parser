@@ -24,21 +24,18 @@ export function findAmounts(text: string): AmountMention[] {
       i++;
       // "mil 200" / "doscientos 50" are handled by the word reader; here: "12 dollars and 50 cents".
       const cents = centsTail(tokens, i);
-      if (cents) {
-        values.push(values[0]! + cents.cents);
-        i = cents.next;
-      }
-      mentions.push({ values: unique(values) });
+      mentions.push({ values: unique(cents ? withCents(values, cents.cents) : values) });
+      if (cents) i = cents.next;
       continue;
     }
     if (t.kind === 'word' && startsNumber(tokens, i)) {
       const read = readWords(tokens, i);
       if (read) {
         i = read.next;
-        const last = read.mentions[read.mentions.length - 1]!;
-        const cents = centsTail(tokens, i);
-        if (cents) {
-          last.values = unique([...last.values, last.values[0]! + cents.cents]);
+        const last = read.mentions[read.mentions.length - 1];
+        const cents = last ? centsTail(tokens, i) : undefined;
+        if (last && cents) {
+          last.values = unique(withCents(last.values, cents.cents));
           i = cents.next;
         }
         for (const m of read.mentions) mentions.push(m);
@@ -57,15 +54,20 @@ export function extractAmounts(text: string): number[] {
 
 // ─── tokens ──────────────────────────────────────────────────────────────────
 
-type Token = { kind: 'digits' | 'word'; text: string };
+/** `pause`: punctuation (a comma, a period, a dash…) sits between this token and the previous one. */
+type Token = { kind: 'digits' | 'word'; text: string; pause: boolean };
 
 function tokenize(text: string): Token[] {
   const out: Token[] = [];
+  const src = text.normalize('NFC');
   // Digits with inner separators ("1,250.50", "1.250,50"), an optional "k", or words with letters (accents included).
   const re = /(\d(?:[\d.,]*\d)?)(k\b)?|([\p{L}]+)/giu;
-  for (const m of text.normalize('NFC').matchAll(re)) {
-    if (m[1]) out.push({ kind: 'digits', text: m[2] ? `${m[1]}k` : m[1] });
-    else out.push({ kind: 'word', text: m[3]!.toLowerCase() });
+  let end = 0;
+  for (const m of src.matchAll(re)) {
+    const pause = /[^\s]/u.test(src.slice(end, m.index));
+    end = m.index + m[0].length;
+    if (m[1]) out.push({ kind: 'digits', text: m[2] ? `${m[1]}k` : m[1], pause });
+    else out.push({ kind: 'word', text: m[3]!.toLowerCase(), pause });
   }
   return out;
 }
@@ -97,9 +99,14 @@ function numberReadings(s: string): number[] {
   return after === 3 ? [asThousands, asDecimal] : [asDecimal];
 }
 
-const CURRENCY = new Set(['pesos', 'peso', 'dollars', 'dollar', 'dólares', 'dolares', 'dólar', 'dolar', 'bucks', 'mxn', 'usd']);
+const CURRENCY = new Set(CURRENCY_WORDS());
 const CENTS = new Set(['cents', 'cent', 'centavos', 'centavo', 'centimos', 'céntimos']);
 const AND = new Set(['and', 'y', 'con', 'with']);
+
+/** Each reading, with and without the cents: "1.250 pesos con 50 centavos" → 1250.50 or 1.75. */
+function withCents(values: number[], cents: number): number[] {
+  return [...values, ...values.map((v) => v + cents)];
+}
 
 /** After a number: "dollars and 50 cents" / "pesos con 50 centavos" → 50 cents. */
 function centsTail(tokens: Token[], i: number): { cents: number; next: number } | undefined {
@@ -149,6 +156,16 @@ const SCALES: Record<string, number> = {
   hundred: 100, mil: 1000, thousand: 1000, millón: 1e6, millon: 1e6, millones: 1e6, million: 1e6, millions: 1e6,
 };
 
+/**
+ * Words that are numbers only with money next to them when they stand alone: English "once", "mil gracias".
+ * "once pesos", "mil de renta" and "once mil" still count.
+ */
+const LONE_NEEDS_MONEY = new Set(['once', 'mil']);
+const MONEY_AFTER = new Set([...CURRENCY_WORDS(), 'de', 'en']);
+function CURRENCY_WORDS(): string[] {
+  return ['pesos', 'peso', 'dollars', 'dollar', 'dólares', 'dolares', 'dólar', 'dolar', 'bucks', 'mxn', 'usd'];
+}
+
 /** Words that are only numbers before a scale: "un café" isn't an amount, "un millón" is. */
 const ONLY_BEFORE_SCALE = new Set(['un', 'una', 'a']);
 
@@ -168,36 +185,48 @@ function startsNumber(tokens: Token[], i: number): boolean {
  * "twelve fifty" also yields the colloquial readings 1250 and 12.50.
  */
 function readWords(tokens: Token[], start: number): { mentions: AmountMention[]; next: number } | undefined {
-  const groups: number[][] = []; // each group: the values of its words, to rebuild readings
+  // Each group is one number; `parts` keeps a joined bare number apart ("doscientos 50" → 200 and 50 as alternatives).
+  const groups: { value: number; words: number; parts?: [number, number] }[] = [];
   let total = 0; // completed thousands/millions
   let cur = 0; // the part under 1000
-  let words: number[] = [];
-  let any = false;
+  let words = 0;
+  let parts: [number, number] | undefined;
   let i = start;
 
   const close = () => {
-    if (any) groups.push([total + cur, ...words]);
+    if (words) groups.push({ value: total + cur, words, parts });
     total = 0;
     cur = 0;
-    words = [];
-    any = false;
+    words = 0;
+    parts = undefined;
   };
 
   while (i < tokens.length) {
     const t = tokens[i]!;
     const w = t.text;
-    // "y"/"and" only joins two number words: "treinta y cinco", "one hundred and twenty".
-    if (any && AND.has(w) && w !== 'con' && w !== 'with' && tokens[i + 1]?.kind === 'word' && isNumberWord(tokens[i + 1]!.text)) {
-      i++;
-      continue;
+    // Punctuation ends a number: "doscientos, 50" is two amounts.
+    if (words && t.pause) break;
+    if (words && (w === 'y' || w === 'and')) {
+      const next = tokens[i + 1];
+      const nv = next?.kind === 'word' && !next.pause ? SMALL[next.text] : undefined;
+      const low = cur % 100;
+      // "treinta y cinco": tens, then a unit. "one hundred and twenty": after hundred or thousand.
+      const spanish = w === 'y' && low >= 20 && low % 10 === 0 && nv !== undefined && nv >= 1 && nv <= 9;
+      const english = w === 'and' && low === 0 && (cur > 0 || total > 0) && (nv !== undefined || (next?.text ?? '') in SCALES);
+      if (spanish || english) {
+        i++;
+        continue;
+      }
+      break;
     }
     if (t.kind === 'digits') {
-      // "doscientos 50", "mil 200": a bare whole number under the group's last scale joins it.
+      // "doscientos 50", "mil 200": a bare whole number under the group's last scale may belong to it.
       const n = /^\d{1,3}$/.test(w) ? Number(w) : undefined;
       const room = cur === 0 && total > 0 ? 1000 : cur > 0 && cur % 100 === 0 ? 100 : 0;
-      if (any && n !== undefined && n < room) {
+      if (words && n !== undefined && n < room) {
+        parts = [total + cur, n];
         cur += n;
-        words.push(n);
+        words++;
         i++;
       }
       break;
@@ -211,16 +240,14 @@ function readWords(tokens: Token[], start: number): { mentions: AmountMention[];
         total += (cur || 1) * s;
         cur = 0;
       }
-      any = true;
-      words.push(s);
+      words++;
       i++;
       continue;
     }
     if (w in HUNDREDS) {
       if (cur !== 0) close();
       cur = HUNDREDS[w]!;
-      any = true;
-      words.push(cur);
+      words++;
       i++;
       continue;
     }
@@ -231,23 +258,36 @@ function readWords(tokens: Token[], start: number): { mentions: AmountMention[];
       const fits = low === 0 || (low >= 20 && low % 10 === 0 && v < 10 && v > 0);
       if (!fits) close();
       cur += v;
-      any = true;
-      words.push(v);
+      words++;
       i++;
       continue;
     }
     break;
   }
   close();
-  if (!groups.length) return undefined;
 
-  const mentions: AmountMention[] = groups.map(([value]) => ({ values: [value! * 100] }));
+  // A lone "once" or "mil" is a number only with money after it.
+  const kept = groups.filter((g) => {
+    if (g.words !== 1 || groups.length !== 1) return true;
+    const word = tokens[start]!.text;
+    return !LONE_NEEDS_MONEY.has(word) || MONEY_AFTER.has(tokens[i]?.text ?? '');
+  });
+  if (!kept.length) return groups.length ? { mentions: [], next: i } : undefined;
+
+  const mentions: AmountMention[] = [];
+  const own: AmountMention[] = []; // each kept group's own mention
+  for (const g of kept) {
+    const m = { values: [g.value * 100, ...(g.parts ? [g.parts[0] * 100] : [])] };
+    mentions.push(m);
+    own.push(m);
+    if (g.parts) mentions.push({ values: [g.parts[1] * 100] });
+  }
   // "twelve fifty" / "doce cincuenta": two small groups with nothing between them read as one price.
-  for (let g = 0; g + 1 < groups.length; g++) {
-    const a = groups[g]![0]!;
-    const b = groups[g + 1]![0]!;
-    if (a >= 1 && a < 100 && b >= 10 && b < 100) {
-      mentions[g]!.values.push((a * 100 + b) * 100, a * 100 + b);
+  for (let g = 0; g + 1 < kept.length; g++) {
+    const a = kept[g]!.value;
+    const b = kept[g + 1]!.value;
+    if (!kept[g]!.parts && a >= 1 && a < 100 && b >= 10 && b < 100) {
+      own[g]!.values.push((a * 100 + b) * 100, a * 100 + b);
     }
   }
   for (const m of mentions) m.values = unique(m.values);

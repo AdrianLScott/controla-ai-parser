@@ -85,6 +85,8 @@ describe('resolvePeriod', () => {
       [{ from: '2000-01-01', to: '2026-12-01' }, '2026-12-01'],
       [{ preset: 'next_week' as never }, '2026-12-01'],
       [{ preset: 'today' }, 'hoy'],
+      [null as never, '2026-12-01'],
+      ['this_month' as never, '2026-12-01'],
     ];
     for (const [period, today] of bad) expect(() => resolvePeriod(period, today), JSON.stringify(period)).toThrow(RangeError);
   });
