@@ -6,6 +6,7 @@ import { addDays, daysBetween, isIsoDate } from '../dates.js';
  * - Calendar presets (`this_week`, `this_month`, …) compare with the same span of the previous unit: a month-to-date on
  *   the 10th compares with the 1st–10th of last month. Weeks start on Monday.
  * - `last_days` is a rolling window, compared with the window of the same length right before it.
+ * - `month` is one calendar month, compared with the whole previous month.
  * - `range` is explicit dates, compared with the same number of days right before it.
  */
 
@@ -23,6 +24,8 @@ export type PeriodPreset = (typeof PERIOD_PRESETS)[number];
 
 export type Period =
   | { preset: PeriodPreset }
+  /** A calendar month, `YYYY-MM`, compared with the whole month before it. */
+  | { month: string }
   | { last_days: number }
   | { from: string; to: string };
 
@@ -47,6 +50,14 @@ export function resolvePeriod(period: Period, today: string): ResolvedPeriod {
     const n = period.last_days;
     if (!Number.isInteger(n) || n < 1 || n > MAX_LAST_DAYS) throw new RangeError(`last_days must be 1-${MAX_LAST_DAYS}`);
     return rolling(addDays(today, -(n - 1)), today);
+  }
+
+  if ('month' in period) {
+    const m = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(period.month);
+    if (!m) throw new RangeError('month must be YYYY-MM');
+    const [y, mo] = [Number(m[1]), Number(m[2])];
+    const [py, pm] = prevMonth(y, mo);
+    return { from: iso(y, mo, 1), to: iso(y, mo, monthDays(y, mo)), prevFrom: iso(py, pm, 1), prevTo: iso(py, pm, monthDays(py, pm)) };
   }
 
   if ('from' in period) {

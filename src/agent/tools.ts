@@ -110,11 +110,12 @@ const DATE = z.string().describe('YYYY-MM-DD');
 const PeriodInput = z
   .object({
     preset: z.enum(PERIOD_PRESETS).nullable(),
+    month: z.string().nullable().describe('YYYY-MM for a named month: "septiembre" → "2026-09" in 2026'),
     last_days: z.number().int().nullable().describe('For "the last N days", 1 to 366'),
     from: DATE.nullable(),
     to: DATE.nullable(),
   })
-  .describe('Set one of: preset, last_days, or from and to together (the same date for a single day). Others null.');
+  .describe('Set one of: preset, month, last_days, or from and to together (the same date for a single day). Others null.');
 
 const Filters = {
   categories: z.array(z.enum(CATEGORIES)).nullable().describe('Only these categories; null for all'),
@@ -151,6 +152,7 @@ type PeriodIn = z.infer<typeof PeriodInput>;
 function toPeriod(p: PeriodIn): Period | undefined {
   if (p.from && p.to) return { from: p.from, to: p.to };
   if (p.from && !p.to) return { from: p.from, to: p.from };
+  if (p.month !== null) return { month: p.month };
   if (p.last_days !== null) return { last_days: p.last_days };
   if (p.preset) return { preset: p.preset };
   return undefined;
@@ -182,7 +184,19 @@ function movementView(m: ChatMovement) {
   };
 }
 
-const periodText = (p: ResolvedPeriod) => (p.from === p.to ? p.from : `${p.from} to ${p.to}`);
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+/**
+ * The period in dates, plus the month's name when it's exactly one calendar month, so a reply about "septiembre"
+ * built on November's data reads as wrong to the model.
+ */
+function periodText(p: { from: string; to: string }): string {
+  if (p.from === p.to) return p.from;
+  const text = `${p.from} to ${p.to}`;
+  const [y, m, d] = p.from.split('-').map(Number);
+  const last = new Date(Date.UTC(y!, m!, 0)).toISOString().slice(0, 10);
+  return d === 1 && p.to === last ? `${text} (${MONTH_NAMES[m! - 1]} ${y})` : text;
+}
 const countText = (n: number) => String(n);
 
 function summaryView(period: ResolvedPeriod, s: SummaryData) {
@@ -191,7 +205,7 @@ function summaryView(period: ResolvedPeriod, s: SummaryData) {
     period_text: periodText(period),
     total_text: formatMoney(s.total),
     count_text: countText(s.count),
-    previous_period_text: `${period.prevFrom} to ${period.prevTo}`,
+    previous_period_text: periodText({ from: period.prevFrom, to: period.prevTo }),
     previous_total_text: formatMoney(s.previous_total),
     change_text: change,
     by_category: [...s.by_category]

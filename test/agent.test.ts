@@ -77,7 +77,7 @@ function fakeTools(overrides: Partial<ControlaTools> = {}) {
   return impl;
 }
 
-const PERIOD = { preset: 'this_month', last_days: null, from: null, to: null };
+const PERIOD = { preset: 'this_month', month: null, last_days: null, from: null, to: null };
 const BASE = { today: '2026-12-01', timeZone: 'America/Mexico_City' };
 
 async function run(steps: (Call[] | string)[], latestUserText: string, impl = fakeTools()) {
@@ -138,7 +138,7 @@ describe('createControlaAgent', () => {
   });
 
   it('takes the most specific period when the model fills several', async () => {
-    const both = { preset: 'this_month', last_days: null, from: '2026-11-20', to: '2026-11-20' };
+    const both = { preset: 'this_month', month: null, last_days: null, from: '2026-11-20', to: '2026-11-20' };
     const { impl } = await run(
       [[{ tool: 'find_movements', input: { period: both, categories: null, payment_methods: null, search: null, sort: 'recent', limit: 5 } }], 'ok'],
       '¿qué gasté el 20 de noviembre?',
@@ -146,8 +146,33 @@ describe('createControlaAgent', () => {
     expect(impl.findMovements).toHaveBeenCalledWith(expect.objectContaining({ period: expect.objectContaining({ from: '2026-11-20', to: '2026-11-20' }) }), expect.anything());
   });
 
+  it('resolves a named month and labels it in period_text', async () => {
+    const september = { preset: null, month: '2026-09', last_days: null, from: null, to: null };
+    const { impl, s } = await run(
+      [[{ tool: 'get_summary', input: { period: september, categories: null, payment_methods: null } }], 'ok'],
+      '¿cuánto gasté en septiembre?',
+    );
+    expect(impl.getSummary).toHaveBeenCalledWith(
+      expect.objectContaining({ period: { from: '2026-09-01', to: '2026-09-30', prevFrom: '2026-08-01', prevTo: '2026-08-31' } }),
+      expect.anything(),
+    );
+    const seen = JSON.stringify(s.prompts[s.prompts.length - 1]);
+    expect(seen).toContain('2026-09-01 to 2026-09-30 (September 2026)');
+    expect(seen).toContain('2026-08-01 to 2026-08-31 (August 2026)');
+  });
+
+  it('refuses a malformed month', async () => {
+    const bad = { preset: null, month: 'septiembre', last_days: null, from: null, to: null };
+    const { impl, outputs } = await run(
+      [[{ tool: 'get_summary', input: { period: bad, categories: null, payment_methods: null } }], 'ok'],
+      '¿cuánto gasté en septiembre?',
+    );
+    expect(impl.getSummary).not.toHaveBeenCalled();
+    expect(outputs[0]!.output).toMatchObject({ error: 'invalid_period' });
+  });
+
   it('refuses a period it cannot resolve without touching storage', async () => {
-    const both = { preset: null, last_days: 0, from: null, to: null };
+    const both = { preset: null, month: null, last_days: 0, from: null, to: null };
     const { impl, outputs } = await run(
       [[{ tool: 'find_movements', input: { period: both, categories: null, payment_methods: null, search: null, sort: 'recent', limit: 5 } }], 'ok'],
       'muéstrame mis gastos',
