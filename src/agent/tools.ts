@@ -84,7 +84,7 @@ export type ToolErrorCode = 'not_from_user' | 'limit' | 'invalid_input' | 'inval
 const ERROR_HINTS: Record<ToolErrorCode, string> = {
   not_from_user: 'Not saved: the amount must be one the user stated in their latest message. Ask the user to confirm the expense.',
   limit: 'Not saved: no more expenses can be logged for this message.',
-  invalid_input: 'The input was too long. Pass only the words for one expense.',
+  invalid_input: "The text must be the user's words for one expense, 1 to 200 characters.",
   invalid_period: 'The period could not be resolved. Set a preset, or last_days from 1 to 366, or from and to as YYYY-MM-DD with from not after to.',
   aborted: 'The request was cancelled.',
   storage_unavailable: 'The data could not be reached right now. Tell the user to try again in a moment.',
@@ -205,6 +205,9 @@ function summaryView(period: ResolvedPeriod, s: SummaryData) {
   };
 }
 
+/** `[]` from the model means "no filter", not "match nothing": small models send it for "all" in strict mode. */
+const filterOrNull = <T>(xs: T[] | null): T[] | null => (xs && xs.length ? xs : null);
+
 const json = (value: unknown) => ({ type: 'json' as const, value: value as never });
 
 // ─── the tools ───────────────────────────────────────────────────────────────
@@ -250,8 +253,13 @@ export function createAgentTools({ impl, gate, today, onError }: ToolsContext) {
           if (!check.confirm(parsed.expense.amount)) return fail('not_from_user');
           // Last chance to stop: once the client has gone, nothing should be stored.
           if (abortSignal?.aborted) return fail('aborted');
-          const movement = await impl.saveExpense(parsed, { abortSignal });
-          return { status: 'saved', movement, needs_review: parsed.needs_review };
+          try {
+            const movement = await impl.saveExpense(parsed, { abortSignal });
+            return { status: 'saved', movement, needs_review: parsed.needs_review };
+          } catch (e) {
+            check.release(); // nothing was stored: a retry may use the amount again
+            throw e;
+          }
         });
       },
       toModelOutput: ({ output }) => {
@@ -272,7 +280,7 @@ export function createAgentTools({ impl, gate, today, onError }: ToolsContext) {
         return guard('get_summary', abortSignal, async () => ({
           period,
           summary: await impl.getSummary(
-            { period, categories: input.categories, payment_methods: input.payment_methods },
+            { period, categories: filterOrNull(input.categories), payment_methods: filterOrNull(input.payment_methods) },
             { abortSignal },
           ),
         }));
@@ -284,16 +292,27 @@ export function createAgentTools({ impl, gate, today, onError }: ToolsContext) {
       description: 'List or look up the user\'s movements in a period, newest first or largest first.',
       inputSchema: FindInput,
       strict: true,
-      execute: async (input, { abortSignal }): Promise<{ period: ResolvedPeriod; movements: ChatMovement[] } | ToolError> => {
+      execute: async (
+        input,
+        { abortSignal },
+      ): Promise<{ period: ResolvedPeriod; limit: number; movements: ChatMovement[] } | ToolError> => {
         const period = resolve(input.period, today);
         if (!period) return fail('invalid_period');
         const limit = Math.min(Math.max(Math.trunc(input.limit) || 1, 1), 20);
         const search = input.search?.trim().slice(0, MAX_SEARCH) || null;
         return guard('find_movements', abortSignal, async () => ({
           period,
+          limit,
           movements: (
             await impl.findMovements(
-              { period, categories: input.categories, payment_methods: input.payment_methods, search, sort: input.sort, limit },
+              {
+                period,
+                categories: filterOrNull(input.categories),
+                payment_methods: filterOrNull(input.payment_methods),
+                search,
+                sort: input.sort,
+                limit,
+              },
               { abortSignal },
             )
           ).slice(0, limit),
@@ -305,7 +324,9 @@ export function createAgentTools({ impl, gate, today, onError }: ToolsContext) {
             ? output
             : {
                 period_text: periodText(output.period),
-                count_text: countText(output.movements.length),
+                // How many are shown, not how many exist: totals come from get_summary.
+                shown_count_text: countText(output.movements.length),
+                more_may_exist: output.movements.length >= output.limit,
                 movements: output.movements.map(movementView),
                 note: NOTE,
               },

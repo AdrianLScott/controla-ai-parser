@@ -203,10 +203,55 @@ describe('createControlaAgent', () => {
     expect(onToolError).toHaveBeenCalledWith('find_movements', expect.any(Error));
   });
 
-  it('stops after MAX_STEPS model calls', async () => {
-    const forever = [[{ tool: 'get_summary', input: { period: PERIOD, categories: null, payment_methods: null } }]];
-    const { s } = await run(forever, 'loop');
+  it('stops after MAX_STEPS model calls, with tools off on the last one', async () => {
+    const call = [{ tool: 'get_summary', input: { period: PERIOD, categories: null, payment_methods: null } }];
+    const choices: unknown[] = [];
+    const s = scripted([call, call, call, call, 'Llevas $1,250.50.']);
+    const model = s.model;
+    const orig = model.doGenerate.bind(model);
+    model.doGenerate = async (o) => {
+      choices.push(o.toolChoice);
+      return orig(o);
+    };
+    const agent = createControlaAgent({ ...BASE, model, tools: fakeTools(), latestUserText: 'loop' });
+    const result = await agent.generate({ prompt: 'loop' });
     expect(s.calls()).toBe(MAX_STEPS);
+    expect(choices[MAX_STEPS - 1]).toEqual({ type: 'none' });
+    expect(result.text).toBe('Llevas $1,250.50.');
+  });
+
+  it('treats empty filter lists as no filter', async () => {
+    const { impl } = await run(
+      [[{ tool: 'get_summary', input: { period: PERIOD, categories: [], payment_methods: [] } }], 'ok'],
+      '¿cuánto gasté este mes?',
+    );
+    expect(impl.getSummary).toHaveBeenCalledWith(expect.objectContaining({ categories: null, payment_methods: null }), expect.anything());
+  });
+
+  it('labels a find count as shown, and says when more may exist', async () => {
+    const { s } = await run(
+      [[{ tool: 'find_movements', input: { period: PERIOD, categories: null, payment_methods: null, search: null, sort: 'recent', limit: 1 } }], 'ok'],
+      'mi último gasto',
+    );
+    const seen = JSON.stringify(s.prompts[s.prompts.length - 1]);
+    expect(seen).toContain('shown_count_text');
+    expect(seen).toContain('"more_may_exist":true');
+  });
+
+  it('gives the amount back when storing fails, so a retry can save', async () => {
+    let fail = true;
+    const tools = fakeTools();
+    const save = tools.saveExpense;
+    tools.saveExpense = vi.fn(async (p, o) => {
+      if (fail) {
+        fail = false;
+        throw new Error('db timeout');
+      }
+      return save(p, o);
+    });
+    const step = [{ tool: 'log_expense', input: { text: 'tacos 120' } }];
+    const { outputs } = await run([step, step, 'ok'], 'tacos 120', tools);
+    expect(outputs.map((o) => o.output.error ?? o.output.status)).toEqual(['storage_unavailable', 'saved']);
   });
 
   it('passes the abort signal through, and never stores once aborted', async () => {
@@ -272,7 +317,9 @@ describe('createControlaAgent', () => {
   it('picks model settings by family', () => {
     expect(modelSettingsFor('gpt-4o-mini')).toMatchObject({ temperature: 0 });
     expect(modelSettingsFor('gpt-5-mini')).not.toHaveProperty('temperature');
-    expect(modelSettingsFor('o4-mini').providerOptions).toBeDefined();
+    expect(modelSettingsFor('gpt-5-mini').providerOptions).toEqual({ openai: { reasoningEffort: 'minimal' } });
+    expect(modelSettingsFor('o4-mini').providerOptions).toEqual({ openai: { reasoningEffort: 'low' } });
+    expect(modelSettingsFor('gpt-5-chat-latest')).toMatchObject({ temperature: 0 });
     expect(AGENT_PROMPT_VERSION).toBeGreaterThan(0);
   });
 });

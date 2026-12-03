@@ -55,6 +55,22 @@ describe('createWriteGate', () => {
     expect(two.remaining).toBe(1); // the 20 is unused
   });
 
+  it('takes the most specific amount, so every save can find one', () => {
+    // "doscientos 50" can mean 250 or 200; the plain "200" must back the 200 save.
+    const gate = createWriteGate('doscientos 50 de gasolina y 200 de comida');
+    expect(save(gate, 'comida 200', 20000)).toBe('saved');
+    expect(save(gate, 'doscientos 50 de gasolina', 25000)).toBe('saved');
+  });
+
+  it('gives the amount back when storing fails', () => {
+    const gate = createWriteGate('tacos 120');
+    const a = gate.check('tacos 120');
+    expect(a.ok && a.confirm(12000)).toBe(true);
+    if (a.ok) a.release();
+    expect(gate.remaining).toBe(1);
+    expect(save(gate, 'tacos 120', 12000)).toBe('saved');
+  });
+
   it('counts a save only once confirmed', () => {
     const gate = createWriteGate('tacos 120');
     const a = gate.check('tacos 120');

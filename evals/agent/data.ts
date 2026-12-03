@@ -59,9 +59,11 @@ export function totalText(from: string, to: string, filter: Partial<Pick<Summary
 export function fakeStorage() {
   const logged: string[] = [];
   const tools: ControlaTools = {
-    // Stands in for the real parser: the first amount in the text, as a naive parse would.
+    // Stands in for the real parser: the largest amount in the text ("el 20 … uber 90" → 90, "12 dollars and 50 cents"
+    // → 12.50), close to what the parser picks.
     async parseExpense(text) {
-      const amount = extractAmounts(text)[0];
+      const all = extractAmounts(text);
+      const amount = all.length ? Math.max(...all) : undefined;
       if (amount === undefined) return { status: 'not_saved', reason: 'missing_amount' };
       return {
         status: 'parsed',

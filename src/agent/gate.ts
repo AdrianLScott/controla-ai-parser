@@ -24,6 +24,8 @@ export type WriteCheck =
       ok: true;
       /** Checks the parsed amount, in cents, and when it passes counts the save. Call it right before storing. */
       confirm(cents: number): boolean;
+      /** Gives the amount back after a confirmed save failed to store, so a retry can use it. */
+      release(): void;
     }
   | { ok: false; rejected: WriteRejection };
 
@@ -45,15 +47,27 @@ export function createWriteGate(latestUserText: string): WriteGate {
       const inText = findAmounts(text).flatMap((m) => m.values);
       const matches = (m: (typeof said)[number]) => inText.some((v) => m.values.has(v));
       if (!unused().some(matches)) return { ok: false, rejected: 'not_from_user' };
+      let taken: (typeof said)[number] | undefined;
       return {
         ok: true,
         confirm(cents) {
-          if (saves >= MAX_WRITES || !inText.includes(cents)) return false;
-          const m = said.find((x) => !x.used && x.values.has(cents));
+          if (taken || saves >= MAX_WRITES || !inText.includes(cents)) return false;
+          // The most specific amount first: in "doscientos 50 … y 200 …", a save of 200 takes the plain "200", leaving
+          // "doscientos 50" (250 or 200) free for its own save.
+          const m = said
+            .filter((x) => !x.used && x.values.has(cents))
+            .sort((a, b) => a.values.size - b.values.size)[0];
           if (!m) return false;
           m.used = true;
+          taken = m;
           saves++;
           return true;
+        },
+        release() {
+          if (!taken) return;
+          taken.used = false;
+          taken = undefined;
+          saves--;
         },
       };
     },

@@ -18,12 +18,17 @@ export interface ModelSettings {
 
 export const MODEL_SETTINGS = {
   standard: { temperature: 0, maxOutputTokens: 400 },
+  /** gpt-5 family: the only one that takes 'minimal'. */
   reasoning: { maxOutputTokens: 2000, providerOptions: { openai: { reasoningEffort: 'minimal' } } },
+  /** o1/o3/o4: 'low' is their lowest effort. */
+  reasoningO: { maxOutputTokens: 2000, providerOptions: { openai: { reasoningEffort: 'low' } } },
 } satisfies Record<string, ModelSettings>;
 
-/** The preset for an OpenAI model id: o-series and gpt-5 are reasoning models. */
+/** The preset for an OpenAI model id. `gpt-5-chat-*` isn't a reasoning model. */
 export function modelSettingsFor(modelId: string): ModelSettings {
-  return /^(o\d|gpt-5)/.test(modelId) ? MODEL_SETTINGS.reasoning : MODEL_SETTINGS.standard;
+  if (/^o\d/.test(modelId)) return MODEL_SETTINGS.reasoningO;
+  if (/^gpt-5/.test(modelId) && !/^gpt-5(\.\d+)?-chat/.test(modelId)) return MODEL_SETTINGS.reasoning;
+  return MODEL_SETTINGS.standard;
 }
 
 export interface ControlaAgentOptions {
@@ -49,6 +54,8 @@ export function createControlaAgent(o: ControlaAgentOptions) {
     instructions: agentInstructions({ today: o.today, timeZone: o.timeZone, evalCanary: o.evalCanary }),
     tools: createAgentTools({ impl: o.tools, gate: createWriteGate(o.latestUserText), today: o.today, onError: o.onToolError }),
     stopWhen: isStepCount(MAX_STEPS),
+    // The last step can't call tools, so the loop always ends with a reply instead of an empty message.
+    prepareStep: ({ stepNumber }) => (stepNumber >= MAX_STEPS - 1 ? { toolChoice: 'none' } : {}),
     ...(settings.temperature !== undefined ? { temperature: settings.temperature } : {}),
     maxOutputTokens: settings.maxOutputTokens,
     ...(settings.providerOptions ? { providerOptions: settings.providerOptions } : {}),
