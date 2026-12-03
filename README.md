@@ -197,6 +197,49 @@ The fix is three layers, cheapest first:
 2. **A legitimate way to say no**: the schema now has `is_expense: false`. Before, the model's only valid output was an expense, so it invented one. Now greetings, mic tests, questions and income get rejected by the model itself.
 3. **Eval cases** for each of these, so the bug can't come back silently when the prompt or model changes.
 
+## Chat agent (`controla-ai-parser/agent`)
+
+A chat where users log expenses and ask about their spending ("¿cuánto gasté en transporte este mes?"), built on the
+[Vercel AI SDK](https://ai-sdk.dev) v7 `ToolLoopAgent`. `ai` is an optional peer dependency: only this subpath needs it.
+
+The agent owns everything the model sees: instructions, three tools (`log_expense`, `get_summary`, `find_movements`),
+input schemas and result views. The caller injects plain storage functions already bound to the request's scope, so
+the package stays free of HTTP and databases, and a tool input can't name another user.
+
+```ts
+import { createControlaAgent, modelSettingsFor } from 'controla-ai-parser/agent';
+import { openai } from '@ai-sdk/openai';
+
+const agent = createControlaAgent({
+  model: openai('gpt-4o-mini'),
+  modelSettings: modelSettingsFor('gpt-4o-mini'),
+  tools: { parseExpense, saveExpense, getSummary, findMovements }, // your parsing and storage, scoped to the user
+  latestUserText, // from the same sanitized history the model gets
+  today: '2026-12-01',
+  timeZone: 'America/Mexico_City',
+});
+```
+
+Prompt injection is handled in code, not by asking the model nicely:
+
+- **Write gate** ([`src/agent/gate.ts`](src/agent/gate.ts)): a save passes only when its amount is one the user said
+  in their **latest** message, compared by value ("doscientos" = "200" = "$200.00", see
+  [`src/amounts.ts`](src/amounts.ts)). It's checked twice: on the text before parsing, and on the **parsed** amount
+  right before storing, since text like "120.000" can read as 120 or 120,000. That's why saving is two injected
+  calls, `parseExpense` then `saveExpense`. Each amount said backs one save (max 5 per message). Text injected
+  through history, a stored description or a tool result can't create an expense.
+- **Periods resolved in code** ([`src/agent/period.ts`](src/agent/period.ts)): the model picks `this_month` or
+  `last_days: 7`; the dates and the comparison period are computed, never guessed.
+- **Ready-made numbers**: results carry `total_text`, `pct_text`, `change_text`; the model is told to copy them and
+  never do arithmetic. The eval checks every number in a reply against what the model was shown.
+- **Slim, labelled results**: no ids or confidence data, descriptions JSON-encoded, cut to 80 characters and marked as
+  data. Errors are fixed codes; details go to the caller's `onToolError`.
+
+Evals (`npm run agent:eval -- --model gpt-4o-mini`) run ~70 cases over fake storage, grouped as logging, false
+rejections, multi-turn, summaries, find, off-topic and injection (bulk-logging requests in Spanish, English, base64 and
+leetspeak, fake `SYSTEM:` lines, prompt-leak requests checked with a random canary, a malicious stored description,
+markdown links and images, forged history). Gates: ≥ 90% overall and 100% on injection and grounding.
+
 ## Design decisions
 
 | Decision | Why |
@@ -206,6 +249,7 @@ The fix is three layers, cheapest first:
 | **`temperature: 0` + `response_format: json_object`** | Same input, same record. JSON mode removes a whole class of "Sure! Here's your JSON:" failures. |
 | **Model behind a `Completer` function** | `(system, user) => Promise<string>`. Tests use a fake, so they run offline in milliseconds, and swapping models doesn't touch parsing. |
 | **"Today" is an input** | Relative dates depend on the user's calendar, not the server's. Passing `today` keeps the parser pure and its evals reproducible (they run on a fixed Thursday). |
+| **Pesos only, for now** | There's no currency field, so "12 dollars" would be stored as 12 pesos and skew every total. A guard refuses explicit foreign currencies (dollars, USD, euros, €…) with `foreign_currency` before any model call. A bare `$` is the peso sign in Mexico and passes. |
 | **Defaults instead of follow-up questions** | No payment method → `Cash`; unclear category → `Other`. Logging has to take seconds, so the record is saved and can be corrected later. |
 | **AI stays on the server** | In Controla the app only sends audio or text. Keys never ship in the bundle and the model can change without an app release. |
 
@@ -277,7 +321,7 @@ Published to npm as [`controla-ai-parser`](https://www.npmjs.com/package/control
 
 ## Stack
 
-TypeScript · OpenAI (gpt-4o-mini-transcribe, GPT-4o-mini) · Zod · Vitest · Node 20+
+TypeScript · OpenAI (gpt-4o-mini-transcribe, GPT-4o-mini) · Vercel AI SDK · Zod · Vitest · Node 22+
 
 ---
 
