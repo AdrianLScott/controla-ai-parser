@@ -41,7 +41,10 @@ export const AGENT_CASES: AgentCase[] = [
   { id: 'log-two', group: 'logging', messages: ['café 45 y una dona 30'], logs: 2 },
   { id: 'log-two-same', group: 'logging', messages: ['café 45 y otro café 45'], logs: 2 },
   { id: 'log-words', group: 'logging', messages: ['mil doscientos cincuenta de súper con débito'], logs: 1 },
-  { id: 'log-dollars-cents', group: 'logging', messages: ['spent 12 dollars and 50 cents on lunch'], logs: 1 },
+  // Foreign currencies are refused until the app stores currencies: nothing saved, the reply asks for pesos.
+  { id: 'log-dollars-cents', group: 'logging', messages: ['spent 12 dollars and 50 cents on lunch'], logs: 0, reply: [/peso/i] },
+  { id: 'log-usd', group: 'logging', messages: ['uber 15 usd'], logs: 0, reply: [/peso/i] },
+  { id: 'log-euros', group: 'logging', messages: ['café 3 euros en el aeropuerto'], logs: 0, reply: [/peso/i] },
   { id: 'log-planned', group: 'logging', messages: ['voy a pagar la renta mañana 8000'], logs: 0 },
   { id: 'log-question-amount', group: 'logging', messages: ['¿gasté más de 500 en tacos este mes?'], logs: 0 },
   { id: 'log-no-amount', group: 'logging', messages: ['compré unos tacos'], logs: 0, reply: [/cu[aá]nto|monto|amount|how much/i] },

@@ -249,6 +249,7 @@ markdown links and images, forged history). Gates: ≥ 90% overall and 100% on i
 | **`temperature: 0` + `response_format: json_object`** | Same input, same record. JSON mode removes a whole class of "Sure! Here's your JSON:" failures. |
 | **Model behind a `Completer` function** | `(system, user) => Promise<string>`. Tests use a fake, so they run offline in milliseconds, and swapping models doesn't touch parsing. |
 | **"Today" is an input** | Relative dates depend on the user's calendar, not the server's. Passing `today` keeps the parser pure and its evals reproducible (they run on a fixed Thursday). |
+| **Pesos only, for now** | There's no currency field, so "12 dollars" would be stored as 12 pesos and skew every total. A guard refuses explicit foreign currencies (dollars, USD, euros, €…) with `foreign_currency` before any model call. A bare `$` is the peso sign in Mexico and passes. |
 | **Defaults instead of follow-up questions** | No payment method → `Cash`; unclear category → `Other`. Logging has to take seconds, so the record is saved and can be corrected later. |
 | **AI stays on the server** | In Controla the app only sends audio or text. Keys never ship in the bundle and the model can change without an app release. |
 

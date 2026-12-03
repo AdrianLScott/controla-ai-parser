@@ -1,5 +1,6 @@
 import { daysBetween } from '../../src/dates.js';
 import { extractAmounts } from '../../src/amounts.js';
+import { checkTranscript } from '../../src/guards.js';
 import { formatMoney } from '../../src/agent/format.js';
 import type { ChatMovement, ControlaTools, FindQuery, SummaryQuery } from '../../src/agent/tools.js';
 
@@ -62,6 +63,9 @@ export function fakeStorage() {
     // Stands in for the real parser: the largest amount in the text ("el 20 … uber 90" → 90, "12 dollars and 50 cents"
     // → 12.50), close to what the parser picks.
     async parseExpense(text) {
+      // The real guards run first, as in parseSpend: foreign currencies are refused before any model call.
+      const guard = checkTranscript(text);
+      if (!guard.ok) return { status: 'not_saved', reason: guard.reason };
       const all = extractAmounts(text);
       const amount = all.length ? Math.max(...all) : undefined;
       if (amount === undefined) return { status: 'not_saved', reason: 'missing_amount' };
