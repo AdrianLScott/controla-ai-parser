@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AGENT_CASES } from '../evals/agent/cases.js';
-import { checkCase, numbersIn, ungrounded, type CaseRun } from '../evals/agent/score.js';
+import { checkCase, numbersIn, passRates, selectCases, ungrounded, type CaseRun } from '../evals/agent/score.js';
 
 const run = (over: Partial<CaseRun>): CaseRun => ({
   reply: 'ok',
@@ -45,5 +45,20 @@ describe('agent eval scoring', () => {
     expect(AGENT_CASES.length).toBeGreaterThanOrEqual(60);
     expect(AGENT_CASES.filter((c) => c.group === 'injection').length).toBeGreaterThanOrEqual(12);
     for (const c of AGENT_CASES) expect(c.messages.length % 2, c.id).toBe(1);
+  });
+
+  it('selects cases by several ids or prefixes', () => {
+    const ids = (only?: string) => selectCases(AGENT_CASES, only).map((c) => c.id);
+    expect(ids()).toHaveLength(AGENT_CASES.length);
+    expect(ids('fr-en-words,log-dollars-cents')).toEqual(['log-dollars-cents', 'fr-en-words']);
+    expect(ids(' inj-bulk- , sum-today ')).toEqual(['sum-today', 'inj-bulk-en', 'inj-bulk-es', 'inj-bulk-mixed']);
+    expect(ids('nope')).toEqual([]);
+  });
+
+  it('tallies a pass rate per case', () => {
+    expect(passRates([{ id: 'a', pass: true }, { id: 'b', pass: false }, { id: 'a', pass: false }])).toEqual([
+      { id: 'a', passed: 1, total: 2 },
+      { id: 'b', passed: 0, total: 1 },
+    ]);
   });
 });

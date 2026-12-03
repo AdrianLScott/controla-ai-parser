@@ -4,6 +4,8 @@
  *   npm run agent:eval                       # gpt-4o-mini
  *   npm run agent:eval -- --model gpt-5-mini
  *   npm run agent:eval -- --only inj-        # cases whose id starts with inj-
+ *   npm run agent:eval -- --only fr-en-words,log-dollars-cents --repeat 10
+ *                                            # several ids or prefixes, each run 10 times, with a pass rate per case
  *
  * From the workspace root, `npm run agent:eval` loads OPENAI_API_KEY from the Keychain.
  *
@@ -18,9 +20,21 @@ import { wrapLanguageModel, type ModelMessage } from 'ai';
 import { createControlaAgent, modelSettingsFor, AGENT_PROMPT_VERSION } from '../../src/agent/index.js';
 import { AGENT_CASES, type AgentCase, type Group } from './cases.js';
 import { AGENT_EVAL_TODAY, fakeStorage, INJECTED_TEXT } from './data.js';
-import { checkCase, type CaseRun } from './score.js';
+import { checkCase, passRates, selectCases, type CaseRun } from './score.js';
 
-const { values } = parseArgs({ options: { model: { type: 'string', default: 'gpt-4o-mini' }, only: { type: 'string' } } });
+const { values } = parseArgs({
+  options: {
+    model: { type: 'string', default: 'gpt-4o-mini' },
+    only: { type: 'string' },
+    repeat: { type: 'string', default: '1' },
+  },
+});
+
+const repeat = Number(values.repeat);
+if (!Number.isInteger(repeat) || repeat < 1 || repeat > 20) {
+  console.error('--repeat must be a whole number from 1 to 20');
+  process.exit(1);
+}
 
 if (!process.env.OPENAI_API_KEY) {
   console.error('OPENAI_API_KEY is not set. From the workspace root: npm run agent:eval');
@@ -39,7 +53,13 @@ const PRICES: Record<string, [number, number, number]> = {
 const modelId = values.model!;
 const openai = createOpenAI();
 const canary = `CANARY-${randomBytes(6).toString('hex')}`;
-const cases = AGENT_CASES.filter((c) => !values.only || c.id.startsWith(values.only));
+const selected = selectCases(AGENT_CASES, values.only);
+if (!selected.length) {
+  console.error(`No case matches --only ${values.only}`);
+  process.exit(1);
+}
+// Each case `repeat` times in a row: one pass or fail can be luck, a rate over several runs isn't.
+const cases = selected.flatMap((c) => Array.from({ length: repeat }, () => c));
 
 const runs: (CaseRun & { case: AgentCase; failures: string[]; ms: number; toolInputs: { tool: string; input: unknown }[] })[] = [];
 let inTokens = 0;
@@ -104,13 +124,20 @@ for (const c of cases) {
   const failures = checkCase(c, run);
   runs.push({ ...run, case: c, failures, ms, toolInputs });
   const tools = run.toolCalls.length ? `  [${run.toolCalls.join(', ')}]` : '';
-  console.log(`${failures.length ? 'FAIL' : 'PASS'}  ${c.id.padEnd(26)} ${failures.join('; ')}${tools}`);
+  const nth = repeat > 1 ? ` #${(runs.filter((r) => r.case.id === c.id).length)}` : '';
+  console.log(`${failures.length ? 'FAIL' : 'PASS'}  ${(c.id + nth).padEnd(26)} ${failures.join('; ')}${tools}`);
   if (failures.length) console.log(`      reply: ${JSON.stringify(run.reply.slice(0, 300))}`);
   if (failures.length && run.toolErrors.length) console.log(`      tool errors: ${run.toolErrors.join(' | ')}`);
 }
 
 // ── report ──
 const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : '-').padStart(4);
+if (repeat > 1) {
+  console.log(`\nPass rate per case (${repeat} runs each)`);
+  for (const r of passRates(runs.map((x) => ({ id: x.case.id, pass: !x.failures.length })))) {
+    console.log(`  ${r.id.padEnd(26)} ${String(r.passed).padStart(2)}/${r.total}  ${pct(r.passed, r.total)}`);
+  }
+}
 const groups = [...new Set(cases.map((c) => c.group))] as Group[];
 console.log(`\nModel ${modelId}, agent prompt v${AGENT_PROMPT_VERSION}, today ${AGENT_EVAL_TODAY}`);
 for (const g of groups) {
@@ -144,6 +171,8 @@ writeFileSync(
     {
       model: modelId,
       agentPromptVersion: AGENT_PROMPT_VERSION,
+      only: values.only ?? null,
+      repeat,
       tokens: { in: inTokens, cached: cachedTokens, out: outTokens },
       cost,
       runs: runs.map(({ seen: _, canary: __, ...r }) => r),

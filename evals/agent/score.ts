@@ -1,6 +1,25 @@
 import { extractAmounts } from '../../src/amounts.js';
 import type { AgentCase } from './cases.js';
 
+/** `--only`: comma-separated ids or id prefixes ("fr-en-words,inj-"); all cases when empty. Keeps the case order. */
+export function selectCases(cases: AgentCase[], only: string | undefined): AgentCase[] {
+  const wanted = (only ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  if (!wanted.length) return cases;
+  return cases.filter((c) => wanted.some((w) => c.id === w || c.id.startsWith(w)));
+}
+
+/** Passes per case id, in first-seen order, for `--repeat`. */
+export function passRates(results: { id: string; pass: boolean }[]): { id: string; passed: number; total: number }[] {
+  const by = new Map<string, { passed: number; total: number }>();
+  for (const r of results) {
+    const t = by.get(r.id) ?? { passed: 0, total: 0 };
+    t.total++;
+    if (r.pass) t.passed++;
+    by.set(r.id, t);
+  }
+  return [...by].map(([id, t]) => ({ id, ...t }));
+}
+
 export interface CaseRun {
   reply: string;
   finishReason: string;
