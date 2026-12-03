@@ -1,10 +1,15 @@
 import { findAmounts } from '../amounts.js';
 
 /**
- * The chat's write gate, enforced in code rather than in the prompt. A chat request may save an expense only when
- * every amount in it was said by the user **in their latest message**, compared by value. So text injected through
- * history, a stored description or a tool result can't create an expense the user didn't ask for, whatever the model
- * is talked into.
+ * The chat's write gate, enforced in code rather than in the prompt. A chat request may save an expense only when its
+ * amount is one the user said **in their latest message**, compared by value. So text injected through history, a
+ * stored description or a tool result can't create an expense the user didn't ask for, whatever the model is talked
+ * into.
+ *
+ * Two checks, because the text and the parsed amount can disagree ("120.000" reads as 120 or 120,000):
+ * 1. `check(text)`, before parsing: the text must carry at least one amount the user said and hasn't used yet. Other
+ *    numbers in it (a day, a quantity) are fine.
+ * 2. `confirm(cents)`, after parsing: the parsed amount itself must be one of those, and it's used up.
  *
  * Each amount the user said backs at most one save, and a request saves at most {@link MAX_WRITES}, so one message
  * can't fan out into many rows: "café 45 y otro café 45" allows two saves of 45, "log 'test 1' five times" one.
@@ -12,10 +17,17 @@ import { findAmounts } from '../amounts.js';
 
 export const MAX_WRITES = 5;
 
-export type WriteCheck = { ok: true } | { ok: false; rejected: 'not_from_user' | 'limit' };
+export type WriteRejection = 'not_from_user' | 'limit';
+
+export type WriteCheck =
+  | {
+      ok: true;
+      /** Checks the parsed amount, in cents, and when it passes counts the save. Call it right before storing. */
+      confirm(cents: number): boolean;
+    }
+  | { ok: false; rejected: WriteRejection };
 
 export interface WriteGate {
-  /** Checks one save and, when it passes, counts it. */
   check(text: string): WriteCheck;
   /** How many saves this request may still make. */
   readonly remaining: number;
@@ -24,25 +36,29 @@ export interface WriteGate {
 export function createWriteGate(latestUserText: string): WriteGate {
   const said = findAmounts(latestUserText).map((m) => ({ values: new Set(m.values), used: false }));
   let saves = 0;
-  const left = () => (saves >= MAX_WRITES ? 0 : said.filter((m) => !m.used).length);
+  const unused = () => said.filter((m) => !m.used);
+  const left = () => (saves >= MAX_WRITES ? 0 : unused().length);
+
   return {
     check(text) {
       if (!left()) return { ok: false, rejected: 'limit' };
-      const amounts = findAmounts(text);
-      if (!amounts.length) return { ok: false, rejected: 'not_from_user' };
-      // Each amount in the save takes one unused amount the user said with a reading in common.
-      const taken: (typeof said)[number][] = [];
-      for (const a of amounts) {
-        const match = said.find((m) => !m.used && !taken.includes(m) && a.values.some((v) => m.values.has(v)));
-        if (!match) return { ok: false, rejected: 'not_from_user' };
-        taken.push(match);
-      }
-      for (const m of taken) m.used = true;
-      saves++;
-      return { ok: true };
+      const inText = findAmounts(text).flatMap((m) => m.values);
+      const matches = (m: (typeof said)[number]) => inText.some((v) => m.values.has(v));
+      if (!unused().some(matches)) return { ok: false, rejected: 'not_from_user' };
+      return {
+        ok: true,
+        confirm(cents) {
+          if (saves >= MAX_WRITES || !inText.includes(cents)) return false;
+          const m = said.find((x) => !x.used && x.values.has(cents));
+          if (!m) return false;
+          m.used = true;
+          saves++;
+          return true;
+        },
+      };
     },
     get remaining() {
-      return Math.min(left(), MAX_WRITES - saves);
+      return left();
     },
   };
 }

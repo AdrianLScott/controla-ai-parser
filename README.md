@@ -213,7 +213,7 @@ import { openai } from '@ai-sdk/openai';
 const agent = createControlaAgent({
   model: openai('gpt-4o-mini'),
   modelSettings: modelSettingsFor('gpt-4o-mini'),
-  tools: { logExpense, getSummary, findMovements }, // your storage, scoped to the user
+  tools: { parseExpense, saveExpense, getSummary, findMovements }, // your parsing and storage, scoped to the user
   latestUserText, // from the same sanitized history the model gets
   today: '2026-12-01',
   timeZone: 'America/Mexico_City',
@@ -222,9 +222,11 @@ const agent = createControlaAgent({
 
 Prompt injection is handled in code, not by asking the model nicely:
 
-- **Write gate** ([`src/agent/gate.ts`](src/agent/gate.ts)): a save passes only when every amount in it is one the
-  user said in their **latest** message, compared by value ("doscientos" = "200" = "$200.00", see
-  [`src/amounts.ts`](src/amounts.ts)), and saves are capped at the number of amounts said (max 5). Text injected
+- **Write gate** ([`src/agent/gate.ts`](src/agent/gate.ts)): a save passes only when its amount is one the user said
+  in their **latest** message, compared by value ("doscientos" = "200" = "$200.00", see
+  [`src/amounts.ts`](src/amounts.ts)). It's checked twice: on the text before parsing, and on the **parsed** amount
+  right before storing, since text like "120.000" can read as 120 or 120,000. That's why saving is two injected
+  calls, `parseExpense` then `saveExpense`. Each amount said backs one save (max 5 per message). Text injected
   through history, a stored description or a tool result can't create an expense.
 - **Periods resolved in code** ([`src/agent/period.ts`](src/agent/period.ts)): the model picks `this_month` or
   `last_days: 7`; the dates and the comparison period are computed, never guessed.

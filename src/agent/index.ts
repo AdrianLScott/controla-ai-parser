@@ -20,6 +20,8 @@ export {
   type ControlaTools,
   type FindQuery,
   type LogExpenseResult,
+  type ParsedExpense,
+  type ParseExpenseResult,
   type OnToolError,
   type SummaryData,
   type SummaryQuery,
@@ -28,7 +30,7 @@ export {
   type ToolErrorCode,
 } from './tools.js';
 export { AGENT_INSTRUCTIONS, AGENT_PROMPT_VERSION, agentInstructions } from './instructions.js';
-export { createWriteGate, MAX_WRITES, type WriteCheck, type WriteGate } from './gate.js';
+export { createWriteGate, MAX_WRITES, type WriteCheck, type WriteGate, type WriteRejection } from './gate.js';
 export { resolvePeriod, PERIOD_PRESETS, type Period, type PeriodPreset, type ResolvedPeriod } from './period.js';
 export { formatMoney, formatPct } from './format.js';
 export { extractAmounts, findAmounts } from '../amounts.js';

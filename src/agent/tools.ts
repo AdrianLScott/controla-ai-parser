@@ -27,6 +27,18 @@ export interface ChatMovement {
   description: string;
 }
 
+/** An expense the caller parsed from the model's text, not stored yet. Amount in cents. */
+export type ParsedExpense = Omit<ChatMovement, 'id'>;
+
+/**
+ * `parseExpense`'s answer. `context` is opaque to the agent and handed back to `saveExpense` untouched: the caller can
+ * carry whatever it needs to store (confidence data, the parser trace).
+ */
+export type ParseExpenseResult<C = unknown> =
+  | { status: 'parsed'; expense: ParsedExpense; needs_review: string[]; context?: C }
+  /** The parser didn't produce an expense: `not_expense`, `future_date`, `missing_amount`, … */
+  | { status: 'not_saved'; reason: string };
+
 export type LogExpenseResult =
   | { status: 'saved'; movement: ChatMovement; needs_review: string[] }
   /** The parser didn't produce an expense: `not_expense`, `future_date`, `missing_amount`, … */
@@ -54,7 +66,12 @@ export interface FindQuery extends SummaryQuery {
 }
 
 export interface ControlaTools {
-  logExpense(text: string, options: ToolCallOptions): Promise<LogExpenseResult>;
+  /**
+   * Saving is two calls so the agent can check the **parsed** amount against what the user said before anything is
+   * stored: the text alone can't be trusted ("120.000" reads as 120 or 120,000).
+   */
+  parseExpense(text: string, options: ToolCallOptions): Promise<ParseExpenseResult>;
+  saveExpense(parsed: Extract<ParseExpenseResult, { status: 'parsed' }>, options: ToolCallOptions): Promise<ChatMovement>;
   getSummary(query: SummaryQuery, options: ToolCallOptions): Promise<SummaryData>;
   findMovements(query: FindQuery, options: ToolCallOptions): Promise<ChatMovement[]>;
 }
@@ -223,11 +240,19 @@ export function createAgentTools({ impl, gate, today, onError }: ToolsContext) {
       execute: async ({ text }, { abortSignal }): Promise<LogExpenseResult | ToolError> => {
         text = text.trim();
         if (!text || text.length > MAX_LOG_TEXT) return fail('invalid_input');
-        // The gate runs before anything else, in code: whatever the model was told, it can't save an amount the user
-        // didn't say in this message, or more expenses than amounts they said.
+        // The gate runs in code, before and after parsing: whatever the model was told, it can't save an amount the
+        // user didn't say in this message, or more expenses than amounts they said.
         const check = gate.check(text);
         if (!check.ok) return fail(check.rejected);
-        return guard('log_expense', abortSignal, () => impl.logExpense(text, { abortSignal }));
+        return guard('log_expense', abortSignal, async (): Promise<LogExpenseResult | ToolError> => {
+          const parsed = await impl.parseExpense(text, { abortSignal });
+          if (parsed.status === 'not_saved') return parsed;
+          if (!check.confirm(parsed.expense.amount)) return fail('not_from_user');
+          // Last chance to stop: once the client has gone, nothing should be stored.
+          if (abortSignal?.aborted) return fail('aborted');
+          const movement = await impl.saveExpense(parsed, { abortSignal });
+          return { status: 'saved', movement, needs_review: parsed.needs_review };
+        });
       },
       toModelOutput: ({ output }) => {
         if (isError(output)) return json(output);

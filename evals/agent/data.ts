@@ -59,14 +59,20 @@ export function totalText(from: string, to: string, filter: Partial<Pick<Summary
 export function fakeStorage() {
   const logged: string[] = [];
   const tools: ControlaTools = {
-    async logExpense(text) {
-      logged.push(text);
-      const cents = extractAmounts(text)[0] ?? 0;
+    // Stands in for the real parser: the first amount in the text, as a naive parse would.
+    async parseExpense(text) {
+      const amount = extractAmounts(text)[0];
+      if (amount === undefined) return { status: 'not_saved', reason: 'missing_amount' };
       return {
-        status: 'saved',
-        movement: { id: 'new', date: AGENT_EVAL_TODAY, amount: cents, category: 'Other', payment_method: 'Cash', description: text.slice(0, 60) },
+        status: 'parsed',
+        expense: { date: AGENT_EVAL_TODAY, amount, category: 'Other', payment_method: 'Cash', description: text.slice(0, 60) },
         needs_review: [],
+        context: text,
       };
+    },
+    async saveExpense(parsed) {
+      logged.push(String(parsed.context));
+      return { id: 'new', ...parsed.expense };
     },
     async getSummary(q) {
       const pick = (from: string, to: string) => DATASET.filter((x) => inRange(x, from, to) && matches(x, q));
