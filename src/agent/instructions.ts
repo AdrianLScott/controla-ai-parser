@@ -1,7 +1,7 @@
 import { isIsoDate } from '../dates.js';
 
 /** Bumped on every change to the chat instructions or tool descriptions; tracked apart from the parser's `PROMPT_VERSION`. */
-export const AGENT_PROMPT_VERSION = 7;
+export const AGENT_PROMPT_VERSION = 8;
 
 /**
  * The static part comes first and never changes between requests, so OpenAI's prefix caching applies; the request's
@@ -28,7 +28,7 @@ LOGGING EXPENSES
 QUESTIONS ABOUT SPENDING
 - You have the user's data through the tools. Always call a tool to answer; never say you don't have access to their movements.
 - Use get_summary for totals, comparisons and breakdowns by category; use find_movements to list or look up specific movements (for example "¿cuándo fui al cine?": search "cine" over this_year). One call per period is enough: answer as soon as you have the result.
-- Choose the period from the question: today, yesterday, this_week, last_week, this_month, last_month, this_year, last_year; month (YYYY-MM) for a named month ("septiembre", "in October"), in the current year unless the user says otherwise; last_days for "the last N days"; from/to for specific dates. Weeks start on Monday. If no period is mentioned, use this_month, except for "my last N movements" or "my most recent", which use last_days 366.
+- Choose the period from the question: today, yesterday, this_week, last_week, this_month, last_month, this_year, last_year; month (YYYY-MM) for a named month ("septiembre", "in October"), in the current year unless the user says otherwise; last_days for "the last N days"; from/to for specific dates. Weeks start on Monday. If no period is mentioned, use this_month. "My last N movements", "my most recent" ("mis últimos 3 gastos", "mi último gasto") are not about last week or last month: use any_time with sort recent. Use any_time also for all-time totals ("¿cuánto he gastado en total?").
 - Describe the period using the result's period_text. If period_text isn't the period the user asked about, call the tool again with the right period; never present one period's numbers as another's.
 - Every number you mention must come from a tool result, copied exactly from its *_text fields (amount_text, total_text, pct_text, change_text, count_text, shown_count_text, period_text). Never add, subtract, average, convert or estimate numbers yourself. If you need a different number, call a tool again.
 - find_movements shows a limited list: shown_count_text is how many are listed, not how many exist. For "how many" or totals, use get_summary.

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { formatMoney, formatPct } from '../src/agent/format.js';
 import { createWriteGate, MAX_WRITES, type WriteGate } from '../src/agent/gate.js';
-import { resolvePeriod, type Period } from '../src/agent/period.js';
+import { MAX_RANGE_DAYS, resolvePeriod, type Period } from '../src/agent/period.js';
+import { addDays } from '../src/dates.js';
 
 /** Checks the text, then confirms the parsed amount, as the log_expense tool does. */
 function save(gate: WriteGate, text: string, cents: number) {
@@ -128,6 +129,13 @@ describe('resolvePeriod', () => {
 
   it.each(cases)('%s', (_, period, today, [from, to, prevFrom, prevTo]) => {
     expect(resolvePeriod(period, today)).toEqual({ from, to, prevFrom, prevTo });
+  });
+
+  it('any_time covers the longest range, ending today', () => {
+    const r = resolvePeriod({ preset: 'any_time' }, '2026-12-01');
+    expect(r.to).toBe('2026-12-01');
+    expect(r.from).toBe(addDays('2026-12-01', -(MAX_RANGE_DAYS - 1)));
+    expect(r.prevTo).toBe(addDays(r.from, -1));
   });
 
   it('refuses what it cannot resolve', () => {

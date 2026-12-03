@@ -19,6 +19,8 @@ export const PERIOD_PRESETS = [
   'last_month',
   'this_year',
   'last_year',
+  /** Everything recent: the last MAX_RANGE_DAYS days. For "my last N movements" and all-time totals. */
+  'any_time',
 ] as const;
 export type PeriodPreset = (typeof PERIOD_PRESETS)[number];
 
@@ -97,6 +99,8 @@ export function resolvePeriod(period: Period, today: string): ResolvedPeriod {
     }
     case 'this_year':
       return { from: iso(y, 1, 1), to: today, prevFrom: iso(y - 1, 1, 1), prevTo: iso(y - 1, m, Math.min(d, monthDays(y - 1, m))) };
+    case 'any_time':
+      return rolling(addDays(today, -(MAX_RANGE_DAYS - 1)), today);
     case 'last_year':
       return { from: iso(y - 1, 1, 1), to: iso(y - 1, 12, 31), prevFrom: iso(y - 2, 1, 1), prevTo: iso(y - 2, 12, 31) };
     default:
