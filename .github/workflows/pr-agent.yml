@@ -1,0 +1,64 @@
+name: pr-agent
+# Comment "/review" on a PR to get a DeepSeek review (PR-Agent, configured in .pr_agent.toml),
+# followed by a comment with a ready-to-paste prompt for Claude Code to verify and fix the findings.
+on:
+  issue_comment:
+    types: [created]
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+concurrency:
+  group: pr-agent-${{ github.event.issue.number }}
+jobs:
+  review:
+    # Only PR comments starting with /review, from the owner or collaborators: on a public repo,
+    # anyone else could otherwise spend the DeepSeek credits.
+    if: >-
+      github.event.issue.pull_request &&
+      github.event.sender.type != 'Bot' &&
+      startsWith(github.event.comment.body, '/review') &&
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: PR-Agent review
+        uses: docker://pragent/pr-agent:0.51.0-github_action
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DEEPSEEK.KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+
+      - name: Post prompt for Claude
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const number = context.issue.number;
+            const marker = '<!-- claude-fix-prompt -->';
+            const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: number });
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: number, per_page: 100 });
+            const review = comments.filter((c) => c.body?.includes('PR Reviewer Guide')).pop();
+            if (!review) {
+              core.warning('No PR-Agent review comment found; not posting a prompt.');
+              return;
+            }
+            const prompt = [
+              `PR #${number} in ${owner}/${repo} (branch \`${pr.head.ref}\`) got an automated review from PR-Agent running DeepSeek.`,
+              `Read it: ${review.html_url}`,
+              `(or: gh api repos/${owner}/${repo}/issues/comments/${review.id} --jq .body)`,
+              '',
+              'The reviewer saw only the diff, so expect false positives. Findings are numbered S1… (Standards) and P1… (Spec).',
+              `1. Check out \`${pr.head.ref}\` and pull.`,
+              '2. For each finding, read the actual code and mark it CONFIRMED, FALSE POSITIVE or JUDGEMENT CALL before changing anything.',
+              '3. Fix only CONFIRMED findings, plus judgement calls that clearly pay off. Follow CLAUDE.md.',
+              "4. Run the repo's typecheck and tests.",
+              `5. Commit and push to \`${pr.head.ref}\` (never the default branch).`,
+              '6. End with a table: finding, verdict, what you did.',
+            ].join('\n');
+            const body = `${marker}\n### Prompt for Claude\nPaste this into Claude Code to verify and fix the findings from the [review](${review.html_url}):\n\n\`\`\`text\n${prompt}\n\`\`\``;
+            const existing = comments.find((c) => c.body?.startsWith(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number: number, body });
+            }

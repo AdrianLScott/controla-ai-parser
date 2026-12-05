@@ -1,0 +1,52 @@
+# PR-Agent config for /review comments (see .github/workflows/pr-agent.yml).
+# Model: DeepSeek, key from the DEEPSEEK_API_KEY repo secret.
+[config]
+model = "deepseek/deepseek-v4-pro"
+fallback_models = ["deepseek/deepseek-v4-flash"]
+
+[pr_reviewer]
+num_max_findings = 10
+inline_key_issues = false  # keep every finding in one comment
+extra_instructions = '''
+Review on two separate axes, adapted from the code-review skill in mattpocock/skills
+(skills/engineering/code-review/SKILL.md @ 793bb190af8077b579b3d0e1b6dcfc5f41c21f6f).
+
+Start every key issue's header with its axis and a number: "Standards S1: <title>" or "Spec P1: <title>".
+Keep the axes separate: list all Standards issues first, then all Spec issues, and don't rerank across them.
+For every issue, cite where it comes from (the repo rule, or a quote from the PR description or linked issue)
+and suggest a concrete fix.
+
+STANDARDS axis: does the diff follow this repo's rules?
+(a) Hard violations of the repo rules listed below. Name the rule.
+(b) Judgement calls from this smell baseline (Fowler, Refactoring ch. 3). Always label them "possible <smell>",
+never as a hard violation. A repo rule overrides the baseline. Skip anything a linter or typecheck already enforces.
+- Mysterious Name: a name that doesn't reveal what it does or holds. Fix: rename it.
+- Duplicated Code: the same logic shape in more than one hunk or file. Fix: extract the shared shape.
+- Feature Envy: a function that reaches into another object's data more than its own. Fix: move it there.
+- Data Clumps: the same few fields or params travel together. Fix: bundle them into one type.
+- Primitive Obsession: a primitive or string standing in for a domain concept. Fix: give it a small type.
+- Repeated Switches: the same switch or if-cascade on the same type recurs. Fix: one shared map or polymorphism.
+- Shotgun Surgery: one logical change forces scattered edits across many files. Fix: gather it into one module.
+- Divergent Change: one file edited for several unrelated reasons. Fix: split it.
+- Speculative Generality: abstraction or parameters added for needs nobody asked for. Fix: delete or inline it.
+- Message Chains: long a.b().c().d() navigation. Fix: hide the walk behind one method.
+- Middle Man: a function or class that mostly delegates. Fix: call the real target directly.
+- Refused Bequest: an implementer that ignores most of what it inherits. Fix: use composition.
+
+SPEC axis: does the diff do what the PR description and any linked issue ask for?
+Report (a) requirements that are missing or partial, (b) behaviour nobody asked for (scope creep), and
+(c) requirements that look implemented but wrong. Quote the description or issue line for each.
+If the description states no requirements, report no Spec issues.
+
+Correctness bugs and security problems still count: put them under Standards.
+
+REPO RULES (controla-ai-parser):
+- This package holds all AI logic (prompts, guards, Zod schema, model calls). Callers must not need to re-implement any of it.
+- No HTTP servers, databases or Supabase in this package, and no app or backend concerns.
+- It is public: no keys, private URLs, personal details or real user data anywhere, including tests and evals.
+- ESM only.
+- The Zod schema is the contract for a Movement; changing it is a breaking change and needs a matching version bump.
+- A change to the parser prompt bumps PROMPT_VERSION; a change to the chat agent prompt bumps AGENT_PROMPT_VERSION. Both need their evals run (parser:eval, agent:eval).
+- Chat agent safety lives in code, not only in the prompt: a save's parsed amount must equal an amount in the user's latest message, at most 5 saves per message, scope comes only from the caller, errors are fixed codes.
+- Releases happen only through npm version in a PR plus the publish workflow, never npm publish by hand.
+'''
