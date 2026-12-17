@@ -165,7 +165,7 @@ export function judgeMessage(run: JudgeInput, candidates: number[] = []): string
   const lines = [
     dateContext(run.today),
     '',
-    `<note>${run.input}</note>`,
+    `<note>${escapeNote(run.input)}</note>`,
     '',
     `Parser's answer: ${JSON.stringify(answer)}`,
   ];
@@ -190,7 +190,9 @@ export function checkAmount(input: string, amount: number): FieldJudgement | { c
     const expected = only.length === 1 && only[0]!.values.length === 1 ? only[0]!.values[0] : undefined;
     return { verdict: 'wrong', by: 'code', ...(expected !== undefined ? { expected } : {}) };
   }
-  if (findAmounts(input).length === 1) return { verdict: 'correct', by: 'code' };
+  // One number with one reading: settled. Several numbers, or one that reads two ways ("1.250"), go to the judge.
+  const mentions = findAmounts(input);
+  if (mentions.length === 1 && mentions[0]!.values.length === 1) return { verdict: 'correct', by: 'code' };
   return { candidates: all };
 }
 
@@ -247,6 +249,11 @@ export async function judgeParse(run: JudgeInput, complete: JudgeCompleter): Pro
 
 function judged(verdict: Verdict, expected: string | number | boolean | null | undefined): FieldJudgement {
   return { verdict, by: 'judge', ...(verdict === 'wrong' && expected != null ? { expected } : {}) };
+}
+
+/** Keeps the note inside its tag: a note that writes `</note>` (or `<note>`) can't end the data block early. */
+function escapeNote(text: string): string {
+  return text.replace(/<(\/?note)/gi, '&lt;$1');
 }
 
 /** Some models wrap JSON in a Markdown fence even when asked not to. */
