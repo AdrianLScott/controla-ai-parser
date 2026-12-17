@@ -210,8 +210,8 @@ const verdict = await judgeParse({ input: transcript, today, output: { movement 
 if (verdict.ok && verdict.wrong.length) flag(verdict.wrong, verdict.fields); // e.g. ['category'], expected 'Food'
 ```
 
-**Calibration**: a judge is only useful if its "wrong" can be trusted. `npm run judge:calibrate` runs it with Claude
-over every eval case that reaches the model, each with its right answer and five broken ones (category swapped for a
+**Calibration**: a judge is only useful if its "wrong" can be trusted. `npm run judge:calibrate` runs it (DeepSeek by
+default, Claude with `--provider anthropic`) over every eval case that reaches the model, each with its right answer and five broken ones (category swapped for a
 confusable one, payment method swapped, date a day off, amount ×10, another note's description, an expense called
 "not an expense"; rejections get an invented expense). It reports per field the recall (wrong values caught),
 precision (how often its "wrong" is right), false alarms on correct values and how often its suggested fix is right,
@@ -219,8 +219,9 @@ each with a 95% Wilson interval. `hard` cases are scored apart, since their righ
 synthetic eval notes are sent.
 
 ```bash
-npm run judge:calibrate                                   # claude-opus-5-5, effort medium (ant auth login or ANTHROPIC_API_KEY)
-npm run judge:calibrate -- --model claude-sonnet-5-5 --effort low
+npm run judge:calibrate                                   # deepseek-flash, effort high (DEEPSEEK_API_KEY)
+npm run judge:calibrate -- --model deepseek-v4-pro --effort max
+npm run judge:calibrate -- --provider anthropic           # claude-opus-5-5, effort medium (ant auth login or ANTHROPIC_API_KEY)
 npm run judge:calibrate -- --only es-date --limit 20
 ```
 

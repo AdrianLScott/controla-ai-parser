@@ -1,38 +1,52 @@
 /**
- * Calibrates the judge: runs `judgeParse` with Claude over the calibration set (eval cases plus deliberately broken
- * answers, see calibrate.ts) and reports, per field, how often it catches a wrong value and how often it raises a
- * false alarm, with 95% Wilson intervals.
+ * Calibrates the judge: runs `judgeParse` over the calibration set (eval cases plus deliberately broken answers, see
+ * calibrate.ts) and reports, per field, how often it catches a wrong value and how often it raises a false alarm,
+ * with 95% Wilson intervals.
  *
- *   npm run judge:calibrate                          # claude-opus-5-5, effort medium
- *   npm run judge:calibrate -- --model claude-sonnet-5-5 --effort low
+ *   npm run judge:calibrate                          # DeepSeek, deepseek-flash, effort high
+ *   npm run judge:calibrate -- --model deepseek-v4-pro --effort max
+ *   npm run judge:calibrate -- --provider anthropic  # claude-opus-5-5, effort medium
  *   npm run judge:calibrate -- --only es-date --limit 20
  *
- * Credentials: an `ant auth login` profile, or ANTHROPIC_API_KEY. Only the synthetic eval notes are sent.
+ * Credentials: DEEPSEEK_API_KEY for DeepSeek; an `ant auth login` profile or ANTHROPIC_API_KEY for Anthropic.
+ * Only the synthetic eval notes are sent.
  * Results go to evals/results/judge-<timestamp>.json.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import Anthropic from '@anthropic-ai/sdk';
+import OpenAI from 'openai';
 import { JUDGE_ANSWER_JSON_SCHEMA, JUDGE_PROMPT_VERSION, judgeParse, type JudgeCompleter } from '../../src/judge.js';
 import { loadCases } from '../cases.js';
 import { buildCalibrationSet, fieldMetrics, metricsTable, type Scored } from './calibrate.js';
 
-const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
-type Effort = (typeof EFFORTS)[number];
+const PROVIDERS = {
+  // DeepSeek takes low, high or max (it maps medium and xhigh to high); thinking is on by default.
+  deepseek: { model: 'deepseek-flash', effort: 'high', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+  anthropic: { model: 'claude-opus-5-5', effort: 'medium', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+} as const;
+type Provider = keyof typeof PROVIDERS;
 
 const { values } = parseArgs({
   options: {
-    model: { type: 'string', default: 'claude-opus-5-5' },
-    effort: { type: 'string', default: 'medium' },
+    provider: { type: 'string', default: 'deepseek' },
+    model: { type: 'string' },
+    effort: { type: 'string' },
     only: { type: 'string' },
     limit: { type: 'string' },
     concurrency: { type: 'string', default: '4' },
   },
 });
 
-const effort = values.effort as Effort;
-if (!EFFORTS.includes(effort)) {
-  console.error(`--effort must be one of ${EFFORTS.join(', ')}`);
+if (!(values.provider! in PROVIDERS)) {
+  console.error(`--provider must be one of ${Object.keys(PROVIDERS).join(', ')}`);
+  process.exit(1);
+}
+const provider = values.provider as Provider;
+const defaults = PROVIDERS[provider];
+const effort = (values.effort ?? defaults.effort) as (typeof defaults.efforts)[number];
+if (!defaults.efforts.includes(effort)) {
+  console.error(`--effort must be one of ${defaults.efforts.join(', ')}`);
   process.exit(1);
 }
 const concurrency = Number(values.concurrency);
@@ -46,35 +60,77 @@ if (limit !== Infinity && (!Number.isInteger(limit) || limit < 1)) {
   process.exit(1);
 }
 
-/** USD per million tokens [input, output]. Update when prices change. */
+/**
+ * USD per million tokens [input, output]. Update when prices change. DeepSeek: peak rates, cache misses (off-peak
+ * is half), so its figure is an upper bound.
+ */
 const PRICES: Record<string, [number, number]> = {
   'claude-opus-5-5': [4, 20],
   'claude-sonnet-5-5': [2, 10],
   'claude-haiku-5-5': [0.1, 0.5],
+  'deepseek-flash': [0.3, 1.2],
+  'deepseek-v4-pro': [1.32, 3.96],
 };
 
-const model = values.model!;
-const client = new Anthropic();
+const model = values.model ?? defaults.model;
 const usage = { input: 0, output: 0 };
 
-const complete: JudgeCompleter = async (system, user) => {
-  const res = await client.beta.messages.create({
-    model,
-    max_tokens: 8000,
-    // If a safety classifier declines, Anthropic re-runs the request on its recommended fallback model.
-    betas: ['server-side-fallback-2026-07-01'],
-    fallbacks: 'default',
-    system,
-    output_config: { effort, format: { type: 'json_schema', schema: JUDGE_ANSWER_JSON_SCHEMA } },
-    messages: [{ role: 'user', content: user }],
-  });
-  usage.input += res.usage.input_tokens;
-  usage.output += res.usage.output_tokens;
-  if (res.stop_reason === 'refusal') throw new Error('refusal');
-  if (res.stop_reason === 'max_tokens') throw new Error('max_tokens');
-  const content = res.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
-  return { content, model: res.model };
-};
+function anthropicCompleter(): JudgeCompleter {
+  const client = new Anthropic();
+  return async (system, user) => {
+    const res = await client.beta.messages.create({
+      model,
+      max_tokens: 8000,
+      // If a safety classifier declines, Anthropic re-runs the request on its recommended fallback model.
+      betas: ['server-side-fallback-2026-07-01'],
+      fallbacks: 'default',
+      system,
+      output_config: { effort, format: { type: 'json_schema', schema: JUDGE_ANSWER_JSON_SCHEMA } },
+      messages: [{ role: 'user', content: user }],
+    });
+    usage.input += res.usage.input_tokens;
+    usage.output += res.usage.output_tokens;
+    if (res.stop_reason === 'refusal') throw new Error('refusal');
+    if (res.stop_reason === 'max_tokens') throw new Error('max_tokens');
+    const content = res.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
+    return { content, model: res.model };
+  };
+}
+
+/** DeepSeek through its OpenAI-compatible API, in JSON mode (no JSON Schema: the answer is checked by Zod anyway). */
+function deepseekCompleter(): JudgeCompleter {
+  const apiKey = process.env.DEEPSEEK_API_KEY;
+  if (!apiKey) {
+    console.error('DEEPSEEK_API_KEY is not set (from the workspace root: npm run judge:calibrate)');
+    process.exit(1);
+  }
+  const client = new OpenAI({ apiKey, baseURL: 'https://api.deepseek.com' });
+  const reasoning_effort = effort === 'low' ? 'low' : effort === 'max' ? 'max' : 'high';
+  return async (system, user) => {
+    // JSON mode can return blank content when the model's JSON was invalid: ask once more.
+    for (let attempt = 0; ; attempt++) {
+      const res = await client.chat.completions.create({
+        model,
+        max_tokens: 8000,
+        response_format: { type: 'json_object' },
+        // @ts-expect-error DeepSeek accepts "max", which the OpenAI SDK's type doesn't list.
+        reasoning_effort,
+        messages: [
+          { role: 'system', content: system },
+          { role: 'user', content: user },
+        ],
+      });
+      usage.input += res.usage?.prompt_tokens ?? 0;
+      usage.output += res.usage?.completion_tokens ?? 0;
+      const choice = res.choices[0];
+      if (choice?.finish_reason === 'length') throw new Error('max_tokens');
+      const content = choice?.message.content ?? '';
+      if (content.trim() || attempt === 1) return { content, model: res.model };
+    }
+  };
+}
+
+const complete = provider === 'deepseek' ? deepseekCompleter() : anthropicCompleter();
 
 const prefixes = values.only?.split(',').map((s) => s.trim()).filter(Boolean);
 const items = buildCalibrationSet(loadCases())
@@ -85,7 +141,7 @@ if (!items.length) {
   process.exit(1);
 }
 
-console.log(`Judging ${items.length} items with ${model} (effort ${effort}, judge prompt ${JUDGE_PROMPT_VERSION})…`);
+console.log(`Judging ${items.length} items with ${provider} ${model} (effort ${effort}, judge prompt ${JUDGE_PROMPT_VERSION})…`);
 const scored: Scored[] = new Array(items.length);
 let next = 0;
 let done = 0;
@@ -109,7 +165,7 @@ const main = scored.filter((s) => !s.item.hard);
 const hard = scored.filter((s) => s.item.hard);
 
 console.log(`\n## Judge calibration\n`);
-console.log(`- model: ${model}, effort ${effort}, judge prompt ${JUDGE_PROMPT_VERSION}`);
+console.log(`- model: ${provider} ${model}, effort ${effort}, judge prompt ${JUDGE_PROMPT_VERSION}`);
 console.log(`- items: ${items.length} (${hard.length} from hard cases, scored apart); unusable answers: ${failed.length}`);
 console.log(`- amounts are decided in code unless the note has several numbers\n`);
 console.log(`### Main cases\n\n${metricsTable(fieldMetrics(main))}\n`);
@@ -150,5 +206,5 @@ mkdirSync(new URL('../results/', import.meta.url), { recursive: true });
 const stamp = new Date().toISOString().replace(/[:.]/g, '-');
 writeFileSync(
   new URL(`../results/judge-${stamp}.json`, import.meta.url),
-  JSON.stringify({ model, effort, judge_prompt: JUDGE_PROMPT_VERSION, usage, metrics: { main: fieldMetrics(main), hard: fieldMetrics(hard) }, scored }, null, 2),
+  JSON.stringify({ provider, model, effort, judge_prompt: JUDGE_PROMPT_VERSION, usage, metrics: { main: fieldMetrics(main), hard: fieldMetrics(hard) }, scored }, null, 2),
 );
