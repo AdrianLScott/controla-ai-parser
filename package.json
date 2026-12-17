@@ -30,7 +30,8 @@
     "eval": "tsx evals/run.ts",
     "prepublishOnly": "npm run typecheck && npm test && npm run build && npm run smoke",
     "smoke": "node scripts/smoke.mjs",
-    "agent:eval": "tsx evals/agent/run.ts"
+    "agent:eval": "tsx evals/agent/run.ts",
+    "judge:calibrate": "tsx evals/judge/run.ts"
   },
   "dependencies": {
     "openai": "^4.104.0",
@@ -46,6 +47,7 @@
   },
   "devDependencies": {
     "@ai-sdk/openai": "^4.0.127",
+    "@anthropic-ai/sdk": "^1.22.0",
     "@types/node": "^22.0.0",
     "ai": "^7.0.187",
     "tsx": "^4.19.0",
