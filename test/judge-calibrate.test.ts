@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { loadCases } from '../evals/cases.js';
-import { buildCalibrationSet, fieldMetrics, metricsTable, wilson, type Scored } from '../evals/judge/calibrate.js';
+import {
+  buildCalibrationSet,
+  fieldMetrics,
+  metricsTable,
+  naturalItems,
+  toJudged,
+  wilson,
+  type NaturalParse,
+  type Scored,
+} from '../evals/judge/calibrate.js';
+import type { EvalCase } from '../evals/cases.js';
 import { checkTranscript } from '../src/guards.js';
 import type { JudgedField } from '../src/judge.js';
 
@@ -83,5 +93,49 @@ describe('fieldMetrics', () => {
     expect(m.precision!.p).toBeCloseTo(2 / 3);
     expect(m.falseAlarmRate!.p).toBe(0.5);
     expect(metricsTable([m])).toContain('| category | 50%');
+  });
+});
+
+describe('naturalItems', () => {
+  const cases: EvalCase[] = [
+    { id: 'tacos', input: 'tacos 120 con tarjeta de crédito', tags: [], expect: { amount: 12000, category: 'Food', payment_method: 'Credit' } },
+    { id: 'hello', input: 'hola, ¿qué tal?', tags: ['hard'], expect: { reject: true } },
+  ];
+  const tacos = { amount: 12000, category: 'Food' as const, payment_method: 'Credit' as const, description: 'Tacos', date: '2026-11-26' };
+
+  it('scores what the parser really got wrong, with the fix when one field is wrong', () => {
+    const parses: NaturalParse[] = [
+      { caseId: 'tacos', model: 'a', output: { movement: tacos } },
+      { caseId: 'tacos', model: 'b', output: { movement: { ...tacos, payment_method: 'Debit' } } },
+      { caseId: 'tacos', model: 'c', output: { movement: { ...tacos, payment_method: 'Debit', date: '2026-11-25' } } },
+    ];
+    const [ok, one, two] = naturalItems(cases, parses);
+    expect(ok!.truth).toEqual({ is_expense: false, amount: false, category: false, payment_method: false, date: false });
+    expect(ok!.truth.description).toBeUndefined();
+    expect(one!.truth.payment_method).toBe(true);
+    expect(one!.fix).toEqual({ field: 'payment_method', value: 'Credit' });
+    expect(two!.fix).toBeUndefined();
+    expect(two!.id).toBe('tacos/c');
+  });
+
+  it('scores rejections on is_expense, drops skipped parses and repeats, and keeps hard', () => {
+    const parses: NaturalParse[] = [
+      { caseId: 'tacos', model: 'a', output: { rejected: 'not_an_expense' } },
+      { caseId: 'hello', model: 'a', output: { rejected: 'not_an_expense' } },
+      { caseId: 'hello', model: 'b', output: { rejected: 'not_an_expense' } },
+      { caseId: 'hello', model: 'c', output: { movement: { ...tacos, amount: 0 } } },
+      { caseId: 'tacos', model: 'd', output: { skipped: 'invalid_json' } },
+      { caseId: 'gone', model: 'a', output: { movement: tacos } },
+    ];
+    const items = naturalItems(cases, parses);
+    expect(items.map((i) => i.id)).toEqual(['tacos/a', 'hello/a', 'hello/c']);
+    expect(items[0]).toMatchObject({ truth: { is_expense: true }, fix: { field: 'is_expense', value: true } });
+    expect(items[1]).toMatchObject({ truth: { is_expense: false }, hard: true });
+    expect(items[2]).toMatchObject({ truth: { is_expense: true }, fix: { field: 'is_expense', value: false } });
+  });
+
+  it('maps parse results to what the judge sees', () => {
+    expect(toJudged({ ok: false, reason: 'future_date' })).toEqual({ rejected: 'future_date' });
+    expect(toJudged({ ok: false, reason: 'empty_transcript' })).toEqual({ skipped: 'empty_transcript' });
   });
 });

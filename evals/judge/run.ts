@@ -7,18 +7,35 @@
  *   npm run judge:calibrate -- --model deepseek-v4-pro --effort max
  *   npm run judge:calibrate -- --provider anthropic  # claude-opus-5-5, effort medium
  *   npm run judge:calibrate -- --only es-date --limit 20
+ *   npm run judge:calibrate -- --set natural         # the parser's real mistakes (needs OPENAI_API_KEY too)
+ *   npm run judge:calibrate -- --set natural --parsers gpt-4o-mini --parses evals/results/parses-<stamp>.json
+ *
+ * Two sets: `planted` (default) breaks right answers on purpose, one field at a time; `natural` has parser models
+ * (gpt-4o-mini and the weaker gpt-4.1-nano, for more mistakes) parse every eval case and scores what they really
+ * got wrong. Its parses are saved to evals/results/parses-<stamp>.json; `--parses` judges a saved file again.
  *
  * Credentials: DEEPSEEK_API_KEY for DeepSeek; an `ant auth login` profile or ANTHROPIC_API_KEY for Anthropic.
  * Only the synthetic eval notes are sent.
  * Results go to evals/results/judge-<timestamp>.json.
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
 import { JUDGE_ANSWER_JSON_SCHEMA, JUDGE_PROMPT_VERSION, judgeParse, type JudgeCompleter } from '../../src/judge.js';
 import { loadCases } from '../cases.js';
-import { buildCalibrationSet, fieldMetrics, metricsTable, type Scored } from './calibrate.js';
+import { openAICompleter, parseSpend } from '../../src/parse.js';
+import { todayFor } from '../cases.js';
+import {
+  buildCalibrationSet,
+  fieldMetrics,
+  metricsTable,
+  naturalItems,
+  toJudged,
+  type CalibrationItem,
+  type NaturalParse,
+  type Scored,
+} from './calibrate.js';
 
 const PROVIDERS = {
   // DeepSeek takes low, high or max (it maps medium and xhigh to high); thinking is on by default.
@@ -30,6 +47,9 @@ type Provider = keyof typeof PROVIDERS;
 const { values } = parseArgs({
   options: {
     provider: { type: 'string', default: 'deepseek' },
+    set: { type: 'string', default: 'planted' },
+    parsers: { type: 'string', default: 'gpt-4o-mini,gpt-4.1-nano' },
+    parses: { type: 'string' },
     model: { type: 'string' },
     effort: { type: 'string' },
     only: { type: 'string' },
@@ -139,8 +159,46 @@ function deepseekCompleter(): JudgeCompleter {
 
 const complete = provider === 'deepseek' ? deepseekCompleter() : anthropicCompleter();
 
+if (values.set !== 'planted' && values.set !== 'natural') {
+  console.error('--set must be planted or natural');
+  process.exit(1);
+}
+const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+mkdirSync(new URL('../results/', import.meta.url), { recursive: true });
+const cases = loadCases();
+
+/** Every eval case parsed by each parser model (or a saved file of them), saved for reuse. */
+async function naturalParses(): Promise<NaturalParse[]> {
+  if (values.parses) return JSON.parse(readFileSync(values.parses, 'utf8')) as NaturalParse[];
+  if (!process.env.OPENAI_API_KEY) {
+    console.error('--set natural parses with OpenAI: OPENAI_API_KEY is not set (or pass --parses <file>)');
+    process.exit(1);
+  }
+  const openai = new OpenAI();
+  const parses: NaturalParse[] = [];
+  for (const parser of values.parsers!.split(',').map((s) => s.trim()).filter(Boolean)) {
+    console.log(`Parsing ${cases.length} cases with ${parser}…`);
+    const parseWith = openAICompleter(openai, parser);
+    await Promise.all(
+      cases.map(async (c) => {
+        try {
+          const result = await parseSpend(c.input, parseWith, { today: todayFor(c) });
+          parses.push({ caseId: c.id, model: parser, output: toJudged(result) });
+        } catch (err) {
+          console.error(`  ${parser} ${c.id}: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }),
+    );
+  }
+  const file = new URL(`../results/parses-${stamp}.json`, import.meta.url);
+  writeFileSync(file, JSON.stringify(parses, null, 2));
+  console.log(`Parses saved to evals/results/parses-${stamp}.json`);
+  return parses;
+}
+
 const prefixes = values.only?.split(',').map((s) => s.trim()).filter(Boolean);
-const items = buildCalibrationSet(loadCases())
+const all: CalibrationItem[] = values.set === 'natural' ? naturalItems(cases, await naturalParses()) : buildCalibrationSet(cases);
+const items = all
   .filter((i) => !prefixes || prefixes.some((p) => i.id.startsWith(p)))
   .slice(0, limit);
 if (!items.length) {
@@ -172,6 +230,7 @@ const main = scored.filter((s) => !s.item.hard);
 const hard = scored.filter((s) => s.item.hard);
 
 console.log(`\n## Judge calibration\n`);
+console.log(`- set: ${values.set}${values.set === 'natural' ? ` (parsers: ${[...new Set(items.map((i) => i.variant))].join(', ')})` : ''}`);
 console.log(`- model: ${provider} ${model}, effort ${effort}, judge prompt ${JUDGE_PROMPT_VERSION}`);
 console.log(`- items: ${items.length} (${hard.length} from hard cases, scored apart); unusable answers: ${failed.length}`);
 console.log(`- amounts are decided in code unless the note has several numbers\n`);
@@ -201,6 +260,18 @@ if (misses.length) {
   }
   console.log();
 }
+if (values.set === 'natural') {
+  // Every real parser mistake and what the judge said about it (ids are synthetic eval cases, safe to show).
+  const mistakes = scored.filter((s) => Object.values(s.item.truth).some(Boolean));
+  console.log(`### Parser mistakes and the judge's verdict (${mistakes.length})\n`);
+  for (const s of mistakes) {
+    const bits = Object.entries(s.item.truth)
+      .filter(([, wrong]) => wrong)
+      .map(([f]) => `${f}: ${s.result.ok ? (s.result.fields[f as keyof typeof s.item.truth]?.verdict ?? '–') : 'unusable'}`);
+    console.log(`- ${s.item.id}${s.item.hard ? ' (hard)' : ''}: ${bits.join(', ')}`);
+  }
+  console.log();
+}
 for (const s of failed) console.log(`- unusable: ${s.item.id}: ${!s.result.ok ? s.result.reason : ''}`);
 
 const price = PRICES[model];
@@ -209,9 +280,7 @@ console.log(
   `\nTokens: ${usage.input} in, ${usage.output} out${cost !== undefined ? ` ≈ $${cost.toFixed(2)} ($${(cost / items.length).toFixed(4)} per judged run)` : ''}`,
 );
 
-mkdirSync(new URL('../results/', import.meta.url), { recursive: true });
-const stamp = new Date().toISOString().replace(/[:.]/g, '-');
 writeFileSync(
   new URL(`../results/judge-${stamp}.json`, import.meta.url),
-  JSON.stringify({ provider, model, effort, judge_prompt: JUDGE_PROMPT_VERSION, usage, metrics: { main: fieldMetrics(main), hard: fieldMetrics(hard) }, scored }, null, 2),
+  JSON.stringify({ set: values.set, provider, model, effort, judge_prompt: JUDGE_PROMPT_VERSION, usage, metrics: { main: fieldMetrics(main), hard: fieldMetrics(hard) }, scored }, null, 2),
 );

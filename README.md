@@ -218,11 +218,17 @@ precision (how often its "wrong" is right), false alarms on correct values and h
 each with a 95% Wilson interval. `hard` cases are scored apart, since their right answer is debatable. Only the
 synthetic eval notes are sent.
 
+Planted mistakes are easy to spot. `npm run judge:calibrate:natural` checks the judge on the parser's **real**
+mistakes instead: gpt-4o-mini and the weaker gpt-4.1-nano (more mistakes to measure) parse every eval case, each
+answer is scored against the case's expected record, and the judge rules on it. It lists every parser mistake with
+the judge's verdict. Descriptions aren't scored there (cases have no expected description).
+
 ```bash
 npm run judge:calibrate                                   # deepseek-flash, effort high (DEEPSEEK_API_KEY)
 npm run judge:calibrate -- --model deepseek-v4-pro --effort max
 npm run judge:calibrate -- --provider anthropic           # claude-opus-5-5, effort medium (ant auth login or ANTHROPIC_API_KEY)
 npm run judge:calibrate -- --only es-date --limit 20
+npm run judge:calibrate:natural                           # needs OPENAI_API_KEY too; parses saved for --parses <file>
 ```
 
 ## The bug that shaped this

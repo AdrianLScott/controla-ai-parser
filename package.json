@@ -31,7 +31,8 @@
     "prepublishOnly": "npm run typecheck && npm test && npm run build && npm run smoke",
     "smoke": "node scripts/smoke.mjs",
     "agent:eval": "tsx evals/agent/run.ts",
-    "judge:calibrate": "tsx evals/judge/run.ts"
+    "judge:calibrate": "tsx evals/judge/run.ts",
+    "judge:calibrate:natural": "tsx evals/judge/run.ts --set natural"
   },
   "dependencies": {
     "openai": "^4.104.0",
