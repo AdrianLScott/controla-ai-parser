@@ -25,6 +25,17 @@ export function checkPaths(changes, policy) {
   return errors;
 }
 
+/**
+ * Paths that are safe to run with OPENAI_API_KEY in CI: rung 1's, which are data (eval cases) or numbers only
+ * (thresholds, checked by onlyNumbersChanged). Any other change would run code from the PR with the key.
+ */
+export function keySafePaths(changes, policy) {
+  const safe = new Set(allowedPaths(policy, 1));
+  return changes
+    .filter(({ path }) => !safe.has(path))
+    .map(({ path }) => `${path}: code change, so the evals won't run it with OPENAI_API_KEY (set up a reviewed environment first)`);
+}
+
 const NUMBER = /\d+(?:\.\d+)?/g;
 
 /** True when `after` differs from `before` only in its numbers (src/thresholds.ts). */

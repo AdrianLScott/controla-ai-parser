@@ -5,6 +5,9 @@
  *   node scripts/factory/guard.mjs             # full check (factory-guard.yml, pull_request_target)
  *   node scripts/factory/guard.mjs --offline   # paths and contents only, no API, no secrets (factory-evals.yml)
  *
+ * --offline also fails on any path outside rung 1 (data only: eval cases and threshold numbers), because
+ * factory-evals.yml runs the PR's code with OPENAI_API_KEY next. Code rungs need a reviewed way to run evals first.
+ *
  * Runs from a checkout of the BASE branch, so the policy and this script are the base's, never the PR's; the PR's
  * commit is only read with git, never executed. Env: BASE_SHA, HEAD_SHA, and for the full check PR_NUMBER,
  * GITHUB_REPOSITORY, GITHUB_TOKEN, FACTORY_NGRAM_KEY, FACTORY_NGRAM_HASHES.
@@ -22,6 +25,7 @@ import {
   addedLines,
   checkCases,
   checkPaths,
+  keySafePaths,
   decodeHashes,
   earlierFactoryPrs,
   findRawText,
@@ -82,6 +86,7 @@ const changes = git('diff', '--name-status', '--no-renames', base, head)
   });
 if (!changes.length) errors.push('the PR changes nothing');
 errors.push(...checkPaths(changes, policy));
+if (offline) errors.push(...keySafePaths(changes, policy));
 
 // Contents.
 const show = (sha, path) => git('show', `${sha}:${path}`);
@@ -98,7 +103,12 @@ if (changed.has('evals/cases.json')) {
 
 if (!offline) {
   // One factory PR at a time.
-  const open = await api('/pulls?state=open&per_page=100');
+  const open = [];
+  for (let page = 1; ; page++) {
+    const batch = await api(`/pulls?state=open&per_page=100&page=${page}`);
+    open.push(...batch);
+    if (batch.length < 100) break;
+  }
   const earlier = earlierFactoryPrs(pr.number, open, policy);
   if (earlier.length) errors.push(`factory PR #${earlier[0]} is still open: one factory PR at a time`);
 

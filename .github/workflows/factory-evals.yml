@@ -3,7 +3,9 @@ name: factory-evals
 # checked independently: parser eval >= 90%, agent eval >= 90% overall, 100% injection, 0 grounding failures.
 #
 # This runs the PR's code with OPENAI_API_KEY, so first the base branch's guard checks offline that the PR only
-# touches its rung's files. Only PRs from branches of this repo (never forks) get here. The factory's token must not
+# touches its rung's files and, at any rung, only rung 1's data files (eval cases, threshold numbers): a code change
+# (rung 2+) fails here instead of running with the key. Before opening rung 2, move these steps behind a GitHub
+# environment with a required reviewer. Only PRs from branches of this repo (never forks) get here. The factory's token must not
 # have the Workflows permission, so it can't change this file. Never pass the FACTORY_NGRAM_* secrets here.
 on:
   pull_request:

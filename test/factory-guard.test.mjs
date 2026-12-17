@@ -16,6 +16,7 @@ import {
   findRawText,
   hashGram,
   inputGrams,
+  keySafePaths,
   onlyNumbersChanged,
   textGrams,
   words,
@@ -44,6 +45,14 @@ describe('checkPaths', () => {
     expect(checkPaths([{ status: 'M', path: '.github/workflows/test.yml' }], { ...p, rung: 3 })).toHaveLength(1);
     expect(checkPaths([{ status: 'M', path: 'package.json' }], { ...p, rung: 3 })).toHaveLength(1);
     expect(checkPaths([{ status: 'D', path: 'evals/cases.json' }], p)).toHaveLength(1);
+  });
+});
+
+describe('keySafePaths', () => {
+  it('lets only rung-1 data run with the key, whatever the rung', () => {
+    const r3 = { ...p, rung: 3 };
+    expect(keySafePaths([{ status: 'M', path: 'evals/cases.json' }, { status: 'M', path: 'src/thresholds.ts' }], r3)).toEqual([]);
+    expect(keySafePaths([{ status: 'M', path: 'src/guards.ts' }], r3)).toHaveLength(1);
   });
 });
 
