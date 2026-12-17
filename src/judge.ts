@@ -71,11 +71,12 @@ const field = <T extends z.ZodType>(expected: T) => z.object({ verdict: VERDICT,
 export const JudgeAnswerSchema = z.object({
   is_expense: field(z.boolean()),
   // Any number: a pick that isn't one of the note's amounts (negative included) becomes `unsure`, not a failed answer.
-  amount: field(z.number()).nullable(),
-  category: field(z.enum(CATEGORIES)).nullable(),
-  payment_method: field(z.enum(PAYMENT_METHODS)).nullable(),
-  date: field(z.string()).nullable(),
-  description: z.object({ verdict: VERDICT }).nullable(),
+  // Missing counts as null too (JSON mode leaves out fields that don't apply, e.g. for a rejection).
+  amount: field(z.number()).nullish(),
+  category: field(z.enum(CATEGORIES)).nullish(),
+  payment_method: field(z.enum(PAYMENT_METHODS)).nullish(),
+  date: field(z.string()).nullish(),
+  description: z.object({ verdict: VERDICT }).nullish(),
 });
 export type JudgeAnswer = z.infer<typeof JudgeAnswerSchema>;
 

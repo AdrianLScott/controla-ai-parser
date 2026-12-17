@@ -189,6 +189,14 @@ describe('judgeParse', () => {
     expect(r.ok && r.wrong).toEqual(['category']);
   });
 
+  it('accepts a rejection judged with is_expense alone (other keys left out)', async () => {
+    const r = await judgeParse(
+      { input: 'hola', today: TODAY, output: { rejected: 'not_an_expense' } },
+      fake({ is_expense: { verdict: 'correct', expected: null } }).complete,
+    );
+    expect(r).toMatchObject({ ok: true, fields: { is_expense: { verdict: 'correct', by: 'judge' } }, wrong: [] });
+  });
+
   it('rejects a bad today before calling the judge', async () => {
     const { complete, calls } = fake(allCorrect);
     await expect(judgeParse({ input: 'tacos 300', today: 'today', output: { movement: tacos } }, complete)).rejects.toThrow();
