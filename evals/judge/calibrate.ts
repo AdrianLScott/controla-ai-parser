@@ -13,7 +13,8 @@ import { addDays } from '../../src/dates.js';
 import { extractAmounts } from '../../src/amounts.js';
 import { checkTranscript } from '../../src/guards.js';
 import { JUDGED_FIELDS, type JudgedField, type JudgeInput, type JudgeResult } from '../../src/judge.js';
-import type { ParseResult } from '../../src/parse.js';
+import type { Completer, ParseResult } from '../../src/parse.js';
+import { CATEGORY_DEFINITIONS, DATE_RULES } from '../../src/prompt.js';
 import type { Category, Movement, PaymentMethod } from '../../src/schema.js';
 import { todayFor, type EvalCase } from '../cases.js';
 
@@ -281,3 +282,18 @@ export function toJudged(result: ParseResult): NaturalParse['output'] {
   if (result.reason === 'not_an_expense' || result.reason === 'future_date') return { rejected: result.reason };
   return { skipped: result.reason };
 }
+
+const SHARED_RULE_LINES = new Set([CATEGORY_DEFINITIONS, DATE_RULES].flatMap((t) => t.split('\n').map((l) => l.trim())));
+
+/**
+ * The parser's prompt without its category definitions and date rules: a stand-in for a bad prompt change, so the
+ * natural set has the kind of mistakes the judge must catch (`<model>:weak` in `--parsers`).
+ */
+export function weakenPrompt(system: string): string {
+  return system
+    .split('\n')
+    .filter((l) => !SHARED_RULE_LINES.has(l.trim().replace(/^- /, '')))
+    .join('\n');
+}
+
+export const weakened = (complete: Completer): Completer => (system, user) => complete(weakenPrompt(system), user);

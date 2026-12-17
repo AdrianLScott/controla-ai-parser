@@ -6,11 +6,13 @@ import {
   metricsTable,
   naturalItems,
   toJudged,
+  weakenPrompt,
   wilson,
   type NaturalParse,
   type Scored,
 } from '../evals/judge/calibrate.js';
 import type { EvalCase } from '../evals/cases.js';
+import { SYSTEM_PROMPT } from '../src/prompt.js';
 import { checkTranscript } from '../src/guards.js';
 import type { JudgedField } from '../src/judge.js';
 
@@ -137,5 +139,16 @@ describe('naturalItems', () => {
   it('maps parse results to what the judge sees', () => {
     expect(toJudged({ ok: false, reason: 'future_date' })).toEqual({ rejected: 'future_date' });
     expect(toJudged({ ok: false, reason: 'empty_transcript' })).toEqual({ skipped: 'empty_transcript' });
+  });
+});
+
+describe('weakenPrompt', () => {
+  it('drops the category definitions and date rules, and nothing else', () => {
+    const weak = weakenPrompt(SYSTEM_PROMPT);
+    expect(weak).not.toMatch(/Transport = getting around/);
+    expect(weak).not.toMatch(/highway tolls/);
+    expect(weak).not.toMatch(/Dates: a weekday/);
+    expect(weak).not.toMatch(/A day of the month is never the amount/);
+    expect(SYSTEM_PROMPT.split('\n').length - weak.split('\n').length).toBe(6);
   });
 });

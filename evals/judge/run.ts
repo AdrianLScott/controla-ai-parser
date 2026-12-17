@@ -11,8 +11,9 @@
  *   npm run judge:calibrate -- --set natural --parsers gpt-4o-mini --parses evals/results/parses-<stamp>.json
  *
  * Two sets: `planted` (default) breaks right answers on purpose, one field at a time; `natural` has parser models
- * (gpt-4o-mini and the weaker gpt-4.1-nano, for more mistakes) parse every eval case and scores what they really
- * got wrong. Its parses are saved to evals/results/parses-<stamp>.json; `--parses` judges a saved file again.
+ * parse every eval case and scores what they really got wrong. gpt-4o-mini rarely errs on the eval cases, so the
+ * default also runs `gpt-4o-mini:weak` (the prompt without its category definitions and date rules, like a bad
+ * prompt change) and gpt-4.1-mini. Its parses are saved to evals/results/parses-<stamp>.json; `--parses` judges a saved file again.
  *
  * Credentials: DEEPSEEK_API_KEY for DeepSeek; an `ant auth login` profile or ANTHROPIC_API_KEY for Anthropic.
  * Only the synthetic eval notes are sent.
@@ -31,6 +32,7 @@ import {
   fieldMetrics,
   metricsTable,
   naturalItems,
+  weakened,
   toJudged,
   type CalibrationItem,
   type NaturalParse,
@@ -48,7 +50,7 @@ const { values } = parseArgs({
   options: {
     provider: { type: 'string', default: 'deepseek' },
     set: { type: 'string', default: 'planted' },
-    parsers: { type: 'string', default: 'gpt-4o-mini,gpt-4.1-nano' },
+    parsers: { type: 'string', default: 'gpt-4o-mini,gpt-4o-mini:weak,gpt-4.1-mini' },
     parses: { type: 'string' },
     model: { type: 'string' },
     effort: { type: 'string' },
@@ -178,7 +180,9 @@ async function naturalParses(): Promise<NaturalParse[]> {
   const parses: NaturalParse[] = [];
   for (const parser of values.parsers!.split(',').map((s) => s.trim()).filter(Boolean)) {
     console.log(`Parsing ${cases.length} cases with ${parser}…`);
-    const parseWith = openAICompleter(openai, parser);
+    const [parserModel, mode] = parser.split(':');
+    const base = openAICompleter(openai, parserModel);
+    const parseWith = mode === 'weak' ? weakened(base) : base;
     // One call first, so a retired or unknown model costs one line, not one error per case.
     try {
       await parseWith('Reply with {}.', '{}');

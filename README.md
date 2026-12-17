@@ -219,8 +219,9 @@ each with a 95% Wilson interval. `hard` cases are scored apart, since their righ
 synthetic eval notes are sent.
 
 Planted mistakes are easy to spot. `npm run judge:calibrate:natural` checks the judge on the parser's **real**
-mistakes instead: gpt-4o-mini and the weaker gpt-4.1-nano (more mistakes to measure) parse every eval case, each
-answer is scored against the case's expected record, and the judge rules on it. It lists every parser mistake with
+mistakes instead: parser models parse every eval case, each answer is scored against the case's expected record,
+and the judge rules on it. gpt-4o-mini rarely errs on the eval cases, so it also runs `gpt-4o-mini:weak`, the prompt
+without its category definitions and date rules (the kind of mistake a bad prompt change makes), and gpt-4.1-mini. It lists every parser mistake with
 the judge's verdict. Descriptions aren't scored there (cases have no expected description).
 
 ```bash
