@@ -136,12 +136,23 @@ describe('judgeParse', () => {
     expect(r.ok && r.fields.date).toEqual({ verdict: 'wrong', by: 'judge' });
   });
 
-  it('accepts a fenced answer and reports unusable ones', async () => {
-    const fenced = await judgeParse(
-      { input: 'tacos 300', today: TODAY, output: { movement: tacos } },
-      fake('```json\n' + JSON.stringify(allCorrect) + '\n```').complete,
+  it('downgrades a negative pick to unsure instead of failing the answer', async () => {
+    const { complete } = fake({ ...allCorrect, amount: { verdict: 'wrong', expected: -300 } });
+    const r = await judgeParse(
+      { input: 'el 20 pagué 300 de luz', today: TODAY, output: { movement: { ...tacos, amount: 2000 } } },
+      complete,
     );
-    expect(fenced.ok).toBe(true);
+    expect(r.ok && r.fields.amount).toEqual({ verdict: 'unsure', by: 'judge' });
+  });
+
+  it('accepts a fenced answer and reports unusable ones', async () => {
+    for (const lang of ['json', 'JSON', '']) {
+      const fenced = await judgeParse(
+        { input: 'tacos 300', today: TODAY, output: { movement: tacos } },
+        fake('```' + lang + '\n' + JSON.stringify(allCorrect) + '\n```').complete,
+      );
+      expect(fenced.ok, lang).toBe(true);
+    }
 
     const prose = await judgeParse({ input: 'tacos 300', today: TODAY, output: { movement: tacos } }, fake('Looks fine.').complete);
     expect(prose).toMatchObject({ ok: false, reason: 'invalid_json' });

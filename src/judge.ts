@@ -69,7 +69,8 @@ const field = <T extends z.ZodType>(expected: T) => z.object({ verdict: VERDICT,
 /** The judge model's answer. Fields that don't apply (everything but `is_expense` for a rejection) are null. */
 export const JudgeAnswerSchema = z.object({
   is_expense: field(z.boolean()),
-  amount: field(z.number().nonnegative()).nullable(),
+  // Any number: a pick that isn't one of the note's amounts (negative included) becomes `unsure`, not a failed answer.
+  amount: field(z.number()).nullable(),
   category: field(z.enum(CATEGORIES)).nullable(),
   payment_method: field(z.enum(PAYMENT_METHODS)).nullable(),
   date: field(z.string()).nullable(),
@@ -250,6 +251,6 @@ function judged(verdict: Verdict, expected: string | number | boolean | null | u
 
 /** Some models wrap JSON in a Markdown fence even when asked not to. */
 function stripFence(text: string): string {
-  const m = /^\s*```(?:json)?\s*([\s\S]*?)\s*```\s*$/.exec(text);
+  const m = /^\s*```(?:json)?\s*([\s\S]*?)\s*```\s*$/i.exec(text);
   return m ? m[1]! : text.trim();
 }
