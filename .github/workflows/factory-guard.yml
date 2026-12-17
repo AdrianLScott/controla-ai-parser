@@ -1,0 +1,40 @@
+name: factory-guard
+# Safety net for PRs from the software factory (label `factory`): rung allowlist, content rules, one factory PR at a
+# time, and no real user text. See scripts/factory/guard.mjs.
+#
+# pull_request_target, so this workflow and the guard come from the base branch and a PR can't edit its own check.
+# It never runs code from the PR: the PR's commit is only fetched and read with git. Don't add `npm ci`, a build, or
+# a checkout of the PR's code here.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+permissions:
+  contents: read
+  pull-requests: read
+concurrency:
+  group: factory-guard-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch the PR's commit (read only)
+        run: git fetch --no-tags origin "+refs/pull/${{ github.event.pull_request.number }}/head:refs/remotes/pr/head"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Guard
+        run: node scripts/factory/guard.mjs
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GITHUB_TOKEN: ${{ github.token }}
+          FACTORY_NGRAM_KEY: ${{ secrets.FACTORY_NGRAM_KEY }}
+          FACTORY_NGRAM_HASHES: ${{ secrets.FACTORY_NGRAM_HASHES }}

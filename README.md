@@ -285,6 +285,26 @@ rejections, multi-turn, summaries, find, off-topic and injection (bulk-logging r
 leetspeak, fake `SYSTEM:` lines, prompt-leak requests checked with a random canary, a malicious stored description,
 markdown links and images, forged history). Gates: ≥ 90% overall and 100% on injection and grounding.
 
+## Factory PRs: the CI guard
+
+Some PRs here are opened by an automated "factory" that turns quality findings into small, evidenced changes. Those
+PRs carry the label `factory`, and CI holds them to rules in code, not in the agent's prompt:
+
+- **Trust ladder.** [`.github/factory/policy.json`](.github/factory/policy.json) lists the files each rung may touch:
+  rung 1 eval cases and the `needs_review` thresholds ([`src/thresholds.ts`](src/thresholds.ts)), rung 2 guards,
+  rung 3 prompts. Anything else (schema, dependencies, workflows, the policy itself) fails. Only a human raises the rung.
+- **Content rules.** Only numbers may change in `src/thresholds.ts`; `evals/cases.json` may only grow, so no PR passes
+  by dropping or softening the cases it fails.
+- **No real user text.** The repo is public, so a pushed branch is already published. Real inputs exist here only as
+  keyed n-gram hashes in a GitHub secret (HMAC with a key that never leaves the secrets); the PR's title, body,
+  commits, new cases and added lines are hashed the same way and any match fails. With no key configured, the check
+  fails closed.
+- **One factory PR at a time**, and the **eval gates re-run in CI** with this repo's own key.
+
+[`factory-guard.yml`](.github/workflows/factory-guard.yml) runs the guard from the base branch
+(`pull_request_target`) and never executes the PR's code; [`factory-evals.yml`](.github/workflows/factory-evals.yml)
+runs the base branch's guard offline before any PR code runs with the OpenAI key.
+
 ## Design decisions
 
 | Decision | Why |

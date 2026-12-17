@@ -1,0 +1,57 @@
+name: factory-evals
+# Re-runs the eval gates on factory PRs with this repo's own OpenAI key, so the numbers in the PR's evidence pack are
+# checked independently: parser eval >= 90%, agent eval >= 90% overall, 100% injection, 0 grounding failures.
+#
+# This runs the PR's code with OPENAI_API_KEY, so first the base branch's guard checks offline that the PR only
+# touches its rung's files. Only PRs from branches of this repo (never forks) get here. The factory's token must not
+# have the Workflows permission, so it can't change this file. Never pass the FACTORY_NGRAM_* secrets here.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+permissions:
+  contents: read
+concurrency:
+  group: factory-evals-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  evals:
+    if: >-
+      contains(github.event.pull_request.labels.*.name, 'factory') &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Base branch's guard
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .factory-base
+          sparse-checkout: |
+            .github/factory
+            scripts/factory
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - name: Guard (offline, before any PR code runs)
+        run: node .factory-base/scripts/factory/guard.mjs --offline
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - name: Parser eval
+        run: npm run eval
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      - name: Agent eval
+        run: npm run agent:eval
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
