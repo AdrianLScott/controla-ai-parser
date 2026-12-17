@@ -13,6 +13,8 @@ import { addDays } from '../../src/dates.js';
 import { extractAmounts } from '../../src/amounts.js';
 import { checkTranscript } from '../../src/guards.js';
 import { JUDGED_FIELDS, type JudgedField, type JudgeInput, type JudgeResult } from '../../src/judge.js';
+import type { Completer, ParseResult } from '../../src/parse.js';
+import { CATEGORY_DEFINITIONS, DATE_RULES } from '../../src/prompt.js';
 import type { Category, Movement, PaymentMethod } from '../../src/schema.js';
 import { todayFor, type EvalCase } from '../cases.js';
 
@@ -219,3 +221,79 @@ export function metricsTable(metrics: FieldMetrics[]): string {
     ...rows,
   ].join('\n');
 }
+
+/** One parse of an eval case by a real parser model, as saved by `judge:calibrate --set natural`. */
+export interface NaturalParse {
+  caseId: string;
+  /** The parser model, e.g. gpt-4o-mini. */
+  model: string;
+  /** What the parser returned; `skipped` when it never reaches a judge (guards, invalid JSON…). */
+  output: JudgeInput['output'] | { skipped: string };
+}
+
+/**
+ * Calibration items from the parser's own answers, scored against each case's expected record: the mistakes are
+ * the ones the parser really makes, not planted ones. Descriptions aren't scored (cases have no expected one).
+ * Identical answers to the same case are kept once.
+ */
+export function naturalItems(cases: EvalCase[], parses: NaturalParse[]): CalibrationItem[] {
+  const byId = new Map(cases.map((c) => [c.id, c]));
+  const seen = new Set<string>();
+  const items: CalibrationItem[] = [];
+  for (const p of parses) {
+    const c = byId.get(p.caseId);
+    if (!c || 'skipped' in p.output) continue;
+    const key = `${p.caseId}|${JSON.stringify(p.output)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const today = todayFor(c);
+    const output = p.output;
+    const base = { id: `${c.id}/${p.model}`, variant: p.model, hard: c.tags.includes('hard'), run: { input: c.input, today, output } };
+
+    if ('reject' in c.expect) {
+      items.push('movement' in output
+        ? { ...base, truth: { is_expense: true }, fix: { field: 'is_expense', value: false } }
+        : { ...base, truth: { is_expense: false } });
+      continue;
+    }
+    if (!('movement' in output)) {
+      items.push({ ...base, truth: { is_expense: true }, fix: { field: 'is_expense', value: true } });
+      continue;
+    }
+    const m = output.movement;
+    const want = { amount: c.expect.amount, category: c.expect.category, payment_method: c.expect.payment_method, date: c.expect.date ?? today };
+    const truth: CalibrationItem['truth'] = {
+      is_expense: false,
+      amount: m.amount !== want.amount,
+      category: m.category !== want.category,
+      payment_method: m.payment_method !== want.payment_method,
+      date: m.date !== want.date,
+    };
+    const wrong = (['amount', 'category', 'payment_method', 'date'] as const).filter((f) => truth[f]);
+    const fix = wrong.length === 1 ? { field: wrong[0]!, value: want[wrong[0]!] } : undefined;
+    items.push({ ...base, truth, ...(fix ? { fix } : {}) });
+  }
+  return items;
+}
+
+/** The parser's result in the judge's terms. */
+export function toJudged(result: ParseResult): NaturalParse['output'] {
+  if (result.ok) return { movement: result.movement };
+  if (result.reason === 'not_an_expense' || result.reason === 'future_date') return { rejected: result.reason };
+  return { skipped: result.reason };
+}
+
+const SHARED_RULE_LINES = new Set([CATEGORY_DEFINITIONS, DATE_RULES].flatMap((t) => t.split('\n').map((l) => l.trim())));
+
+/**
+ * The parser's prompt without its category definitions and date rules: a stand-in for a bad prompt change, so the
+ * natural set has the kind of mistakes the judge must catch (`<model>:weak` in `--parsers`).
+ */
+export function weakenPrompt(system: string): string {
+  return system
+    .split('\n')
+    .filter((l) => !SHARED_RULE_LINES.has(l.trim().replace(/^- /, '')))
+    .join('\n');
+}
+
+export const weakened = (complete: Completer): Completer => (system, user) => complete(weakenPrompt(system), user);
