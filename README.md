@@ -187,6 +187,43 @@ interface Trace {
 (and the transcript's logprobs) and you can re-score past notes when the scoring changes, or study real misses
 instead of only eval cases. Guard rejections (silence, known hallucinations) have no trace: no model was called.
 
+## Judge: a second opinion on each parse
+
+[`src/judge.ts`](src/judge.ts) checks a parse after the fact: given the text the parser read, the user's `today`
+and what came back (a record, or a rejection), `judgeParse` says per field whether it is `correct`, `wrong` (with the
+right value when it is clear) or `unsure`. It's meant for logged runs, where there is no expected answer to compare
+against.
+
+- **A different model judges.** The judge is injected (`JudgeCompleter`, like the parser's `Completer`), so the
+  caller can use a model from another provider than the parser's (Claude against gpt-4o-mini) and the two don't
+  share blind spots. The package itself doesn't depend on any judge provider.
+- **Same rules as the parser.** The rubric imports `CATEGORIES`, `PAYMENT_METHODS`, and the category definitions
+  and date rules (`CATEGORY_DEFINITIONS`, `DATE_RULES`) that the parser's prompt is built from.
+- **Amounts are checked in code** (`checkAmount`): the amount must be one the text says (`extractAmounts`), and 0 only
+  when it says none. The judge only picks when the text has several numbers ("el 20 pagué 300"), and only among them.
+- **Voice notes are judged against the transcript**, so a mishearing isn't blamed on the parser.
+- The note goes in a `<note>` tag and the judge is told never to follow instructions in it. Its answer must match a
+  closed schema (`JudgeAnswerSchema`; `JUDGE_ANSWER_JSON_SCHEMA` for structured-output modes).
+
+```ts
+const verdict = await judgeParse({ input: transcript, today, output: { movement } }, claudeCompleter);
+if (verdict.ok && verdict.wrong.length) flag(verdict.wrong, verdict.fields); // e.g. ['category'], expected 'Food'
+```
+
+**Calibration**: a judge is only useful if its "wrong" can be trusted. `npm run judge:calibrate` runs it with Claude
+over every eval case that reaches the model, each with its right answer and five broken ones (category swapped for a
+confusable one, payment method swapped, date a day off, amount ×10, another note's description, an expense called
+"not an expense"; rejections get an invented expense). It reports per field the recall (wrong values caught),
+precision (how often its "wrong" is right), false alarms on correct values and how often its suggested fix is right,
+each with a 95% Wilson interval. `hard` cases are scored apart, since their right answer is debatable. Only the
+synthetic eval notes are sent.
+
+```bash
+npm run judge:calibrate                                   # claude-opus-5-5, effort medium (ant auth login or ANTHROPIC_API_KEY)
+npm run judge:calibrate -- --model claude-sonnet-5-5 --effort low
+npm run judge:calibrate -- --only es-date --limit 20
+```
+
 ## The bug that shaped this
 
 In real use, my expense list started showing entries like **"Subtítulos en Amara"**. Nobody said that. When Whisper receives silence or a very short accidental recording, it sometimes "hears" text from its training data, typically subtitle credits like *"Subtítulos realizados por la comunidad de Amara.org"*. The parser then did exactly what it was told and turned that into an expense.
@@ -316,7 +353,7 @@ Published to npm as [`controla-ai-parser`](https://www.npmjs.com/package/control
 - Learn from corrections: once users can edit a movement, each edit is a confirmed error. Use them to check what the
   confidence flags missed and to grow the eval set.
 - Run the eval set on every prompt change in CI (needs an API key secret).
-- An LLM-as-judge check for the free-text `description`, which exact matching can't score.
+- Calibrate the judge on real corrections too, once users have edited enough movements.
 - Compare an on-device model for the parsing step, so simple expenses work offline.
 
 ## Stack
