@@ -185,7 +185,7 @@ async function naturalParses(): Promise<NaturalParse[]> {
     const parseWith = mode === 'weak' ? weakened(base) : base;
     // One call first, so a retired or unknown model costs one line, not one error per case.
     try {
-      await parseWith('Reply with {}.', '{}');
+      await parseWith('Reply with an empty json object.', '{}');
     } catch (err) {
       console.error(`  skipping ${parser}: ${err instanceof Error ? err.message : String(err)}`);
       continue;
@@ -213,7 +213,7 @@ const items = all
   .filter((i) => !prefixes || prefixes.some((p) => i.id.startsWith(p)))
   .slice(0, limit);
 if (!items.length) {
-  console.error(`No calibration item matches --only ${values.only}`);
+  console.error(values.only ? `No calibration item matches --only ${values.only}` : 'No calibration items (no parser produced an answer?)');
   process.exit(1);
 }
 
