@@ -179,6 +179,13 @@ async function naturalParses(): Promise<NaturalParse[]> {
   for (const parser of values.parsers!.split(',').map((s) => s.trim()).filter(Boolean)) {
     console.log(`Parsing ${cases.length} cases with ${parser}…`);
     const parseWith = openAICompleter(openai, parser);
+    // One call first, so a retired or unknown model costs one line, not one error per case.
+    try {
+      await parseWith('Reply with {}.', '{}');
+    } catch (err) {
+      console.error(`  skipping ${parser}: ${err instanceof Error ? err.message : String(err)}`);
+      continue;
+    }
     await Promise.all(
       cases.map(async (c) => {
         try {
