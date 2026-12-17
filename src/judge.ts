@@ -64,7 +64,8 @@ export type JudgeResult =
 export type JudgeCompleter = (system: string, user: string) => Promise<string | { content: string; model?: string }>;
 
 const VERDICT = z.enum(['correct', 'wrong', 'unsure']);
-const field = <T extends z.ZodType>(expected: T) => z.object({ verdict: VERDICT, expected: expected.nullable() });
+// A missing "expected" counts as null: JSON mode without a schema (DeepSeek) often leaves it out of a "correct" verdict.
+const field = <T extends z.ZodType>(expected: T) => z.object({ verdict: VERDICT, expected: expected.nullish() });
 
 /** The judge model's answer. Fields that don't apply (everything but `is_expense` for a rejection) are null. */
 export const JudgeAnswerSchema = z.object({

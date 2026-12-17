@@ -174,6 +174,21 @@ describe('judgeParse', () => {
     expect(bad).toMatchObject({ ok: false, reason: 'schema_violation' });
   });
 
+  it('treats a missing "expected" as null (JSON mode without a schema leaves it out)', async () => {
+    const answer = {
+      is_expense: { verdict: 'correct' },
+      amount: null,
+      category: { verdict: 'wrong' },
+      payment_method: { verdict: 'correct' },
+      date: { verdict: 'correct' },
+      description: { verdict: 'correct' },
+    };
+    const r = await judgeParse({ input: 'tacos 300', today: TODAY, output: { movement: tacos } }, fake(answer).complete);
+    expect(r.ok).toBe(true);
+    expect(r.ok && r.fields.category).toEqual({ verdict: 'wrong', by: 'judge' });
+    expect(r.ok && r.wrong).toEqual(['category']);
+  });
+
   it('rejects a bad today before calling the judge', async () => {
     const { complete, calls } = fake(allCorrect);
     await expect(judgeParse({ input: 'tacos 300', today: 'today', output: { movement: tacos } }, complete)).rejects.toThrow();

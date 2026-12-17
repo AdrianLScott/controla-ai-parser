@@ -107,19 +107,26 @@ function deepseekCompleter(): JudgeCompleter {
   const client = new OpenAI({ apiKey, baseURL: 'https://api.deepseek.com' });
   const reasoning_effort = effort === 'low' ? 'low' : effort === 'max' ? 'max' : 'high';
   return async (system, user) => {
-    // JSON mode can return blank content when the model's JSON was invalid: ask once more.
+    // JSON mode can return blank content when the model's JSON was invalid, and a connection can drop while the
+    // answer is read: either way, ask once more.
     for (let attempt = 0; ; attempt++) {
-      const res = await client.chat.completions.create({
-        model,
-        max_tokens: 8000,
-        response_format: { type: 'json_object' },
-        // @ts-expect-error DeepSeek accepts "max", which the OpenAI SDK's type doesn't list.
-        reasoning_effort,
-        messages: [
-          { role: 'system', content: system },
-          { role: 'user', content: user },
-        ],
-      });
+      let res: OpenAI.Chat.Completions.ChatCompletion;
+      try {
+        res = await client.chat.completions.create({
+          model,
+          max_tokens: 8000,
+          response_format: { type: 'json_object' },
+          // @ts-expect-error DeepSeek accepts "max", which the OpenAI SDK's type doesn't list.
+          reasoning_effort,
+          messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: user },
+          ],
+        });
+      } catch (err) {
+        if (attempt === 1) throw err;
+        continue;
+      }
       usage.input += res.usage?.prompt_tokens ?? 0;
       usage.output += res.usage?.completion_tokens ?? 0;
       const choice = res.choices[0];
