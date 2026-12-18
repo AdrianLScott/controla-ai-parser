@@ -27,6 +27,10 @@ for await (const raw of createInterface({ input: process.stdin })) {
   }
   for (const g of inputGrams(text)) hexes.push(hashGram(key, g));
 }
+if (!hexes.length) {
+  console.error('no hashes: refusing to write an empty list (the guard would fail closed on it)');
+  process.exit(1);
+}
 const out = formatHashList(hexes);
 // GitHub secrets hold at most 48 KB.
 if (out.length > 48 * 1024) {

@@ -126,6 +126,7 @@ describe('no-raw-text check', () => {
     expect([...h]).toEqual(['00112233445566ff']);
     expect(() => parseHashList('AAAAAAAAAAA=')).toThrow(/build time/);
     expect(() => parseHashList('yesterday|AAAAAAAAAAA=')).toThrow(/build time/);
+    expect(() => parseHashList(formatHashList([], built))).toThrow(/empty/);
   });
 
   it('fails a list older than the limit, or from the future', () => {

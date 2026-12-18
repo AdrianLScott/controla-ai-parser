@@ -136,7 +136,10 @@ export function parseHashList(value) {
   if (b64 === undefined || rest.length || !/^\d{4}-\d{2}-\d{2}T/.test(stamp) || Number.isNaN(builtAt.getTime())) {
     throw new Error('the hash list has no build time: rebuild it with npm run runs:ngrams');
   }
-  return { builtAt, hashes: decodeHashes(b64) };
+  const hashes = decodeHashes(b64);
+  // An empty list would let every text through while looking configured: fail closed instead.
+  if (!hashes.size) throw new Error('the hash list is empty: rebuild it with npm run runs:ngrams');
+  return { builtAt, hashes };
 }
 
 /** Errors when the list is older than `maxDays`, or claims to be from the future. */

@@ -5,8 +5,10 @@ name: factory-guard
 # The guard script and the policy come from a checkout of the base branch, so a PR can't weaken its own check, and the
 # PR's commit is only fetched and read with git, never run. Don't add `npm ci`, a build, or a checkout of the PR's code.
 # The trigger is pull_request (GitHub blocks pull_request_target in public repos by default since 2026-12-02), so this
-# YAML itself comes from the PR: a change to it fails the guard's allowlist, and the factory's token must not have the
-# Workflows permission. Forks get no secrets, but a fork PR is never a factory PR, so it passes before they're needed.
+# YAML itself comes from the PR, and a PR that edits it could skip the guard: the allowlist can't protect this file.
+# What does: GitHub rejects any push that changes .github/workflows/ from a token without the Workflows permission, so
+# the factory's token must never have it (card 6), and every PR still needs the owner's approval to merge.
+# Forks get no secrets, but a fork PR is never a factory PR, so it passes before they're needed.
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited, labeled, unlabeled]
