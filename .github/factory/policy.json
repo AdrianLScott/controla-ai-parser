@@ -2,6 +2,7 @@
   "label": "factory",
   "authors": [],
   "rung": 1,
+  "hashesMaxAgeDays": 7,
   "rungs": {
     "1": ["evals/cases.json", "src/thresholds.ts"],
     "2": ["src/guards.ts", "test/guards.test.ts"],

@@ -10,7 +10,7 @@
  * Run it where the inputs already are (never commit them here) and pipe straight into the secret.
  */
 import { createInterface } from 'node:readline';
-import { encodeHashes, hashGram, inputGrams } from './lib.mjs';
+import { formatHashList, hashGram, inputGrams } from './lib.mjs';
 
 const key = process.env.FACTORY_NGRAM_KEY;
 if (!key) {
@@ -27,7 +27,11 @@ for await (const raw of createInterface({ input: process.stdin })) {
   }
   for (const g of inputGrams(text)) hexes.push(hashGram(key, g));
 }
-const out = encodeHashes(hexes);
+if (!hexes.length) {
+  console.error('no hashes: refusing to write an empty list (the guard would fail closed on it)');
+  process.exit(1);
+}
+const out = formatHashList(hexes);
 // GitHub secrets hold at most 48 KB.
 if (out.length > 48 * 1024) {
   console.error(`hash list is ${out.length} bytes, over the 48 KB secret limit`);
