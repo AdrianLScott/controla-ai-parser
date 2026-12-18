@@ -2,11 +2,13 @@ name: factory-guard
 # Safety net for PRs from the software factory (label `factory`): rung allowlist, content rules, one factory PR at a
 # time, and no real user text. See scripts/factory/guard.mjs.
 #
-# pull_request_target, so this workflow and the guard come from the base branch and a PR can't edit its own check.
-# It never runs code from the PR: the PR's commit is only fetched and read with git. Don't add `npm ci`, a build, or
-# a checkout of the PR's code here.
+# The guard script and the policy come from a checkout of the base branch, so a PR can't weaken its own check, and the
+# PR's commit is only fetched and read with git, never run. Don't add `npm ci`, a build, or a checkout of the PR's code.
+# The trigger is pull_request (GitHub blocks pull_request_target in public repos by default since 2026-12-02), so this
+# YAML itself comes from the PR: a change to it fails the guard's allowlist, and the factory's token must not have the
+# Workflows permission. Forks get no secrets, but a fork PR is never a factory PR, so it passes before they're needed.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, edited, labeled, unlabeled]
 permissions:
   contents: read

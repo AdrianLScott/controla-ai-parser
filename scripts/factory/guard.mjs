@@ -2,7 +2,7 @@
 /**
  * CI guard for factory PRs (label `factory`, or opened by an author in .github/factory/policy.json).
  *
- *   node scripts/factory/guard.mjs             # full check (factory-guard.yml, pull_request_target)
+ *   node scripts/factory/guard.mjs             # full check (factory-guard.yml)
  *   node scripts/factory/guard.mjs --offline   # paths and contents only, no API, no secrets (factory-evals.yml)
  *
  * --offline also fails on any path outside rung 1 (data only: eval cases and threshold numbers), because

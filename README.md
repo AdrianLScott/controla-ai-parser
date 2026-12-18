@@ -301,8 +301,8 @@ PRs carry the label `factory`, and CI holds them to rules in code, not in the ag
   fails closed.
 - **One factory PR at a time**, and the **eval gates re-run in CI** with this repo's own key.
 
-[`factory-guard.yml`](.github/workflows/factory-guard.yml) runs the guard from the base branch
-(`pull_request_target`) and never executes the PR's code; [`factory-evals.yml`](.github/workflows/factory-evals.yml)
+[`factory-guard.yml`](.github/workflows/factory-guard.yml) runs the guard from a checkout of the base branch and
+never executes the PR's code; [`factory-evals.yml`](.github/workflows/factory-evals.yml)
 runs the base branch's guard offline before any PR code runs with the OpenAI key.
 
 ## Design decisions
