@@ -9,6 +9,7 @@ import {
 import { daysBetween, isIsoDate, utcToday } from './dates.js';
 import { checkTranscript, type RejectReason } from './guards.js';
 import { PROMPT_VERSION, systemPrompt } from './prompt.js';
+import { DEFAULT_REVIEW_BELOW, type ReviewThresholds } from './thresholds.js';
 import { ModelOutputSchema, toCents, type Movement } from './schema.js';
 
 /** A model answer, optionally with the logprobs of the tokens it wrote. */
@@ -58,22 +59,7 @@ export type ParseResult =
     }
   | { ok: false; reason: RejectReason; detail?: string; trace?: Trace };
 
-export type ReviewThresholds = Partial<Record<Field | 'transcript' | 'transcript_first_word', number>>;
-
-/**
- * A field is flagged when its probability is below these. `description` has none: its score is a weak signal.
- * Set from the eval runs (see README, "Confidence"): gpt-4o-mini is confident even when wrong, so the category
- * threshold is high. Transcript words are flagged under 30%; the first word under 10%, because the model hesitates
- * over its capitalization (correct first words scored 24–44%, mishearings there 0–3%).
- */
-export const DEFAULT_REVIEW_BELOW: Readonly<ReviewThresholds> = {
-  amount: 0.8,
-  category: 0.9,
-  payment_method: 0.8,
-  date: 0.8,
-  transcript: 0.3,
-  transcript_first_word: 0.1,
-};
+export { DEFAULT_REVIEW_BELOW, type ReviewThresholds } from './thresholds.js';
 
 export interface ParseOptions {
   /**
