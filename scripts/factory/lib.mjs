@@ -119,9 +119,32 @@ export function textGrams(text) {
 
 export const hashGram = (key, gram) => createHmac('sha256', key).update(gram).digest().subarray(0, 8).toString('hex');
 
-/** The hash list as stored (GitHub secret FACTORY_NGRAM_HASHES): base64 of the 8-byte hashes, concatenated. */
+/** The hashes as stored: base64 of the sorted, unique 8-byte hashes, concatenated. */
 export function encodeHashes(hexes) {
   return Buffer.from([...new Set(hexes)].sort().join(''), 'hex').toString('base64');
+}
+
+/**
+ * The secret FACTORY_NGRAM_HASHES: `<ISO build time>|<encodeHashes()>`. The build time is in the value because a
+ * workflow's token can't read a secret's metadata, and the guard refuses a list older than the policy allows.
+ */
+export const formatHashList = (hexes, builtAt = new Date()) => `${builtAt.toISOString()}|${encodeHashes(hexes)}`;
+
+export function parseHashList(value) {
+  const [stamp, b64, ...rest] = value.trim().split('|');
+  const builtAt = new Date(stamp);
+  if (b64 === undefined || rest.length || !/^\d{4}-\d{2}-\d{2}T/.test(stamp) || Number.isNaN(builtAt.getTime())) {
+    throw new Error('the hash list has no build time: rebuild it with npm run runs:ngrams');
+  }
+  return { builtAt, hashes: decodeHashes(b64) };
+}
+
+/** Errors when the list is older than `maxDays`, or claims to be from the future. */
+export function checkHashAge(builtAt, maxDays, now = new Date()) {
+  const days = (now.getTime() - builtAt.getTime()) / 86_400_000;
+  if (days > maxDays) return [`FACTORY_NGRAM_HASHES was built ${Math.floor(days)} days ago (limit ${maxDays}): rebuild it with npm run runs:ngrams`];
+  if (days < -1 / 24) return ['FACTORY_NGRAM_HASHES has a build time in the future'];
+  return [];
 }
 
 export function decodeHashes(b64) {

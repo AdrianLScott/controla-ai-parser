@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   addedLines,
+  checkHashAge,
   allowedPaths,
   checkCases,
   checkPaths,
@@ -14,10 +15,12 @@ import {
   earlierFactoryPrs,
   encodeHashes,
   findRawText,
+  formatHashList,
   hashGram,
   inputGrams,
   keySafePaths,
   onlyNumbersChanged,
+  parseHashList,
   textGrams,
   words,
 } from '../scripts/factory/lib.mjs';
@@ -114,6 +117,22 @@ describe('no-raw-text check', () => {
 
   it('needs the key', () => {
     expect(findRawText([{ where: 'x', text: 'tacos 300' }], 'other-key', hashes)).toEqual([]);
+  });
+
+  it('stores the build time with the list, and refuses a list without one', () => {
+    const built = new Date('2026-12-18T19:00:00Z');
+    const { builtAt, hashes: h } = parseHashList(formatHashList(['00112233445566ff'], built));
+    expect(builtAt).toEqual(built);
+    expect([...h]).toEqual(['00112233445566ff']);
+    expect(() => parseHashList('AAAAAAAAAAA=')).toThrow(/build time/);
+    expect(() => parseHashList('yesterday|AAAAAAAAAAA=')).toThrow(/build time/);
+  });
+
+  it('fails a list older than the limit, or from the future', () => {
+    const now = new Date('2026-12-25T00:00:00Z');
+    expect(checkHashAge(new Date('2026-12-19T00:00:00Z'), 7, now)).toEqual([]);
+    expect(checkHashAge(new Date('2026-12-17T00:00:00Z'), 7, now)[0]).toMatch(/8 days ago/);
+    expect(checkHashAge(new Date('2026-12-26T00:00:00Z'), 7, now)).toHaveLength(1);
   });
 
   it('round-trips the stored list', () => {

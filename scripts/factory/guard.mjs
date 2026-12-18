@@ -17,20 +17,21 @@
  * - it changes anything but numbers in src/thresholds.ts, or removes or edits an existing case in evals/cases.json;
  * - another factory PR opened before it is still open (one at a time);
  * - its title, body, commit messages, new cases or added lines contain a real user input (keyed n-gram hashes);
- *   with no key or hash list configured, it fails closed.
+ *   with no key or hash list configured, or a list older than policy.hashesMaxAgeDays, it fails closed.
  */
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import {
   addedLines,
   checkCases,
+  checkHashAge,
   checkPaths,
   keySafePaths,
-  decodeHashes,
   earlierFactoryPrs,
   findRawText,
   isFactoryPr,
   onlyNumbersChanged,
+  parseHashList,
 } from './lib.mjs';
 
 const offline = process.argv.includes('--offline');
@@ -118,7 +119,14 @@ if (!offline) {
   if (!key || !list) {
     errors.push('FACTORY_NGRAM_KEY or FACTORY_NGRAM_HASHES is not configured: the no-raw-text check fails closed');
   } else {
-    const hashes = decodeHashes(list);
+    let parsed;
+    try {
+      parsed = parseHashList(list);
+    } catch (err) {
+      fail([...errors, `FACTORY_NGRAM_HASHES: ${err.message}`]);
+    }
+    const { builtAt, hashes } = parsed;
+    errors.push(...checkHashAge(builtAt, policy.hashesMaxAgeDays ?? 7));
     const pieces = [
       { where: 'PR title', text: pr.title ?? '' },
       { where: 'PR body', text: pr.body ?? '' },
