@@ -33,4 +33,5 @@ export { AGENT_INSTRUCTIONS, AGENT_PROMPT_VERSION, agentInstructions } from './i
 export { createWriteGate, MAX_WRITES, type WriteCheck, type WriteGate, type WriteRejection } from './gate.js';
 export { resolvePeriod, PERIOD_PRESETS, type Period, type PeriodPreset, type ResolvedPeriod } from './period.js';
 export { formatMoney, formatPct } from './format.js';
+export { numbersIn, ungrounded } from './grounding.js';
 export { extractAmounts, findAmounts } from '../amounts.js';
