@@ -297,12 +297,12 @@ PRs carry the label `factory`, and CI holds them to rules in code, not in the ag
   by dropping or softening the cases it fails.
 - **No real user text.** The repo is public, so a pushed branch is already published. Real inputs exist here only as
   keyed n-gram hashes in a GitHub secret (HMAC with a key that never leaves the secrets); the PR's title, body,
-  commits, new cases and added lines are hashed the same way and any match fails. With no key configured, the check
-  fails closed.
+  commits, new cases and added lines are hashed the same way and any match fails. With no key configured, an empty list, or a
+  list older than 7 days (`hashesMaxAgeDays`), the check fails closed.
 - **One factory PR at a time**, and the **eval gates re-run in CI** with this repo's own key.
 
-[`factory-guard.yml`](.github/workflows/factory-guard.yml) runs the guard from the base branch
-(`pull_request_target`) and never executes the PR's code; [`factory-evals.yml`](.github/workflows/factory-evals.yml)
+[`factory-guard.yml`](.github/workflows/factory-guard.yml) runs the guard from a checkout of the base branch and
+never executes the PR's code; [`factory-evals.yml`](.github/workflows/factory-evals.yml)
 runs the base branch's guard offline before any PR code runs with the OpenAI key.
 
 ## Design decisions
