@@ -43,6 +43,16 @@ export {
   type FieldJudgement,
   type Verdict,
 } from './judge.js';
+export {
+  deepseekJudgeCompleter,
+  deepseekCostUsd,
+  DEEPSEEK_JUDGE_MODEL,
+  DEEPSEEK_PRICES,
+  JudgeProviderError,
+  type DeepSeekEffort,
+  type DeepSeekJudgeOptions,
+  type JudgeUsage,
+} from './judge-deepseek.js';
 export { dateContext, isIsoDate, addDays, daysBetween, utcToday } from './dates.js';
 export { findAmounts, extractAmounts, type AmountMention } from './amounts.js';
 export { createWriteGate, MAX_WRITES, type WriteGate, type WriteCheck, type WriteRejection } from './agent/gate.js';
