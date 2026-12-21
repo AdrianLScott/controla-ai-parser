@@ -24,6 +24,7 @@ import { parseArgs } from 'node:util';
 import Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
 import { JUDGE_ANSWER_JSON_SCHEMA, JUDGE_PROMPT_VERSION, judgeParse, type JudgeCompleter } from '../../src/judge.js';
+import { DEEPSEEK_PRICES, deepseekJudgeCompleter } from '../../src/judge-deepseek.js';
 import { loadCases } from '../cases.js';
 import { openAICompleter, parseSpend } from '../../src/parse.js';
 import { todayFor } from '../cases.js';
@@ -90,8 +91,7 @@ const PRICES: Record<string, [number, number]> = {
   'claude-opus-5-5': [4, 20],
   'claude-sonnet-5-5': [2, 10],
   'claude-haiku-5-5': [0.1, 0.5],
-  'deepseek-flash': [0.3, 1.2],
-  'deepseek-v4-pro': [1.32, 3.96],
+  ...DEEPSEEK_PRICES,
 };
 
 const model = values.model ?? defaults.model;
@@ -119,44 +119,15 @@ function anthropicCompleter(): JudgeCompleter {
   };
 }
 
-/** DeepSeek through its OpenAI-compatible API, in JSON mode (no JSON Schema: the answer is checked by Zod anyway). */
+/** DeepSeek: the parser's own judge completer (src/judge-deepseek.ts), the same call real runs are judged with. */
 function deepseekCompleter(): JudgeCompleter {
   const apiKey = process.env.DEEPSEEK_API_KEY;
   if (!apiKey) {
     console.error('DEEPSEEK_API_KEY is not set (from the workspace root: npm run judge:calibrate)');
     process.exit(1);
   }
-  const client = new OpenAI({ apiKey, baseURL: 'https://api.deepseek.com' });
-  const reasoning_effort = effort === 'low' ? 'low' : effort === 'max' ? 'max' : 'high';
-  return async (system, user) => {
-    // JSON mode can return blank content when the model's JSON was invalid, and a connection can drop while the
-    // answer is read: either way, ask once more.
-    for (let attempt = 0; ; attempt++) {
-      let res: OpenAI.Chat.Completions.ChatCompletion;
-      try {
-        res = await client.chat.completions.create({
-          model,
-          max_tokens: 8000,
-          response_format: { type: 'json_object' },
-          // @ts-expect-error DeepSeek accepts "max", which the OpenAI SDK's type doesn't list.
-          reasoning_effort,
-          messages: [
-            { role: 'system', content: system },
-            { role: 'user', content: user },
-          ],
-        });
-      } catch (err) {
-        if (attempt === 1) throw err;
-        continue;
-      }
-      usage.input += res.usage?.prompt_tokens ?? 0;
-      usage.output += res.usage?.completion_tokens ?? 0;
-      const choice = res.choices[0];
-      if (choice?.finish_reason === 'length') throw new Error('max_tokens');
-      const content = choice?.message.content ?? '';
-      if (content.trim() || attempt === 1) return { content, model: res.model };
-    }
-  };
+  const deepseekEffort = effort === 'low' ? 'low' : effort === 'max' ? 'max' : 'high';
+  return deepseekJudgeCompleter({ apiKey, model, effort: deepseekEffort, usage });
 }
 
 const complete = provider === 'deepseek' ? deepseekCompleter() : anthropicCompleter();

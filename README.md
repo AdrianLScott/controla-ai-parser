@@ -196,7 +196,11 @@ against.
 
 - **A different model judges.** The judge is injected (`JudgeCompleter`, like the parser's `Completer`), so the
   caller can use a model from another provider than the parser's (Claude against gpt-4o-mini) and the two don't
-  share blind spots. The package itself doesn't depend on any judge provider.
+  share blind spots. The package itself doesn't depend on any judge provider's SDK. It does ship the calibrated
+  default, `deepseekJudgeCompleter` ([`src/judge-deepseek.ts`](src/judge-deepseek.ts): DeepSeek's chat API over plain
+  `fetch`, JSON mode, one retry on a blank answer, a dropped connection or a 429/5xx, then `JudgeProviderError` with
+  the status only), plus `DEEPSEEK_PRICES` and `deepseekCostUsd`. The calibration and the backend's batch judge both
+  use it, so the call that was calibrated is the call that judges real runs.
 - **Same rules as the parser.** The rubric imports `CATEGORIES`, `PAYMENT_METHODS`, and the category definitions
   and date rules (`CATEGORY_DEFINITIONS`, `DATE_RULES`) that the parser's prompt is built from.
 - **Amounts are checked in code** (`checkAmount`): the amount must be one the text says (`extractAmounts`), and 0 only
@@ -206,7 +210,8 @@ against.
   closed schema (`JudgeAnswerSchema`; `JUDGE_ANSWER_JSON_SCHEMA` for structured-output modes).
 
 ```ts
-const verdict = await judgeParse({ input: transcript, today, output: { movement } }, claudeCompleter);
+const judge = deepseekJudgeCompleter({ apiKey: process.env.DEEPSEEK_API_KEY! });
+const verdict = await judgeParse({ input: transcript, today, output: { movement } }, judge);
 if (verdict.ok && verdict.wrong.length) flag(verdict.wrong, verdict.fields); // e.g. ['category'], expected 'Food'
 ```
 
