@@ -40,6 +40,15 @@ If the description states no requirements, report no Spec issues.
 
 Correctness bugs and security problems still count: put them under Standards.
 
+AVOID REPEATS AND FALSE POSITIVES:
+- If the PR description has a "Review answers" section, each line there answers an earlier finding ("S2 (title) →
+  fixed (sha)" or "→ rejected: reason"). Don't report those findings again unless the current diff contradicts the
+  answer; then say which line of the answer is wrong and why. That section is not a requirement for the Spec axis.
+- Don't state how an external API or library behaves (units, paths, defaults, retries, event replay) unless the diff
+  or the repo shows it. If a finding depends on it, title it "Standards S<n>: Question: ..." and say what to verify.
+- The diff is not the whole codebase. If the PR's base is not the default branch (stacked PRs), code from the base
+  branches exists but isn't shown. Don't report something as missing when it could live outside the diff; ask instead.
+
 REPO RULES (controla-ai-parser):
 - This package holds all AI logic (prompts, guards, Zod schema, model calls). Callers must not need to re-implement any of it.
 - No HTTP servers, databases or Supabase in this package, and no app or backend concerns.
