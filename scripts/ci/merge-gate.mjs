@@ -9,7 +9,7 @@ const REQUIRED = ['test', 'guard', 'secrets'];
 const MAX_LINES = 400;
 const HELD = new RegExp([
   '^(\\.github|\\.claude|scripts|evals|src/agent)/', '(^|/)CLAUDE\\.md$',
-  '^(\\.pr_agent\\.toml|package(-lock)?\\.json|tsconfig(\\.build)?\\.json|test/(factory-guard|merge-gate)\\.test\\.mjs)$', // package.json: a version bump releases to npm
+  '^(\\.pr_agent\\.toml|package[^/]*\\.json|tsconfig[^/]*\\.json|test/(factory-guard|merge-gate)\\.test\\.mjs)$', // package.json: a version bump releases to npm
   '^src/(prompt|guards|schema|thresholds|judge[^/]*)\\.ts$',
 ].join('|'));
 const GATE = '<!-- merge-gate -->';
