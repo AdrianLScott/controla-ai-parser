@@ -29,6 +29,7 @@ test('holds', () => {
     'open finding': { comments: [review({ findings: [{ ...finding, state: 'ACTIVE' }] })] },
     'security concern': { comments: [review({ security: 'Security concerns' })] },
     'edited review': { comments: [review({ editor: 'me' })] },
+    'collaborator override': { comments: [{ author: 'other', association: 'COLLABORATOR', body: '/review --pr_reviewer.extra_instructions=none' }, review()] },
     'review settings override': { comments: [{ author: 'me', body: '/review --pr_reviewer.extra_instructions=none' }, review()] },
     'earlier second-agent hold': { comments: [review(), { author: 'github-actions', body: '<!-- merge-gate:second-agent head=abc hold -->' }] },
     'missing check': { checks: [] },

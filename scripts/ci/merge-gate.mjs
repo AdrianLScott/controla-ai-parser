@@ -19,6 +19,8 @@ const second = (head) => `<!-- merge-gate:second-agent head=${head} hold -->`;
 export const docsOnly = (files) =>
   files.length > 0 && files.every((f) => f === 'README.md' || f.startsWith('docs/'));
 
+// who pr-agent.yml lets start a review
+const REVIEWERS = ['OWNER', 'MEMBER', 'COLLABORATOR'];
 const trusted = (c) => c.author === BOT && (!c.editor || c.editor === BOT);
 
 export function readReview(comments) {
@@ -75,7 +77,7 @@ export function decide({ pr, files, removed, checks, statuses, comments }) {
     if (pr.lines > MAX_LINES && !pr.labels.includes('large')) hold(`over ${MAX_LINES} changed lines without the \`large\` label`, true);
 
     // PR-Agent reads `--section.key=value` from a comment as config, so such a review proves nothing.
-    const triggers = comments.filter((c) => c.author === pr.owner && c.body.trimStart().startsWith('/review'));
+    const triggers = comments.filter((c) => (c.author === pr.owner || REVIEWERS.includes(c.association)) && c.body.trimStart().startsWith('/review'));
     if (triggers.some((c) => c.edited || /(^|\s)--[\w.]+=/.test(c.body))) hold('a `/review` comment was edited or overrides review settings', true);
 
     const review = readReview(comments);
@@ -173,10 +175,10 @@ function load(repo, number) {
   const checks = list(`repos/${repo}/commits/${pr.head}/check-runs?per_page=100`, '.check_runs[] | {name, status, conclusion, started_at}');
   const statuses = list(`repos/${repo}/commits/${pr.head}/status?per_page=100`, '.statuses[] | {context, state}');
   const query = `query($owner:String!,$name:String!,$number:Int!,$endCursor:String){repository(owner:$owner,name:$name){pullRequest(number:$number){
-    comments(first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{databaseId body lastEditedAt author{login} editor{login}}}}}}`;
+    comments(first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{databaseId body lastEditedAt authorAssociation author{login} editor{login}}}}}}`;
   const comments = lines(gh('api', 'graphql', '--paginate', '-f', `query=${query}`, '-f', `owner=${owner}`, '-f', `name=${name}`,
     '-F', `number=${number}`, '--jq', '.data.repository.pullRequest.comments.nodes[]'))
-    .map((c) => ({ id: c.databaseId, body: c.body, author: c.author?.login, editor: c.editor?.login, edited: Boolean(c.lastEditedAt) }));
+    .map((c) => ({ id: c.databaseId, body: c.body, author: c.author?.login, association: c.authorAssociation, editor: c.editor?.login, edited: Boolean(c.lastEditedAt) }));
   pr.lines = changed.filter((f) => !f.filename.endsWith('package-lock.json')).reduce((n, f) => n + f.changes, 0);
   return { pr, files, removed, checks, statuses, comments };
 }
