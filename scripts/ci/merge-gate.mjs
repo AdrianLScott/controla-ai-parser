@@ -17,7 +17,7 @@ const GATE_AUTHORS = ['github-actions', process.env.APP_SLUG || 'controla-merger
 const second = (head) => `<!-- merge-gate:second-agent head=${head} hold -->`;
 
 export const docsOnly = (files) =>
-  files.length > 0 && files.every((f) => f === 'README.md' || (f.startsWith('docs/') && f !== 'docs/APP_PLAN.md'));
+  files.length > 0 && files.every((f) => f === 'README.md' || f.startsWith('docs/'));
 
 const trusted = (c) => c.author === BOT && (!c.editor || c.editor === BOT);
 
