@@ -1,0 +1,44 @@
+name: Merge gate
+
+# Merges reviewed PRs by itself once they pass the gate (scripts/ci/merge-gate.mjs lists the rules).
+# Runs from the DEFAULT branch, checks out only that, and never runs PR code. Every run looks at all
+# open PRs. To stop one PR, label it `hold`; to stop all, `gh workflow disable "Merge gate"`.
+on:
+  workflow_run:
+    workflows: [test, factory-guard, factory-evals, pr-agent]
+    types: [completed]
+  workflow_dispatch:
+
+# main requires an approval, so this merges as the GitHub App `controla-merger`. Its key is a secret of the
+# environment `merge-gate`, which only main can use. Off until the variable MERGER_APP_ID is set.
+permissions:
+  contents: read
+
+concurrency:
+  group: merge-gate
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    if: vars.MERGER_APP_ID != ''
+    runs-on: ubuntu-latest
+    environment: merge-gate
+    timeout-minutes: 20
+    steps:
+      - uses: actions/create-github-app-token@v2
+        id: app
+        with:
+          app-id: ${{ vars.MERGER_APP_ID }}
+          private-key: ${{ secrets.MERGER_PRIVATE_KEY }}
+      - uses: actions/checkout@v5 # default branch only: the scripts we run are the trusted ones
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: node scripts/ci/merge-gate.mjs
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          REPO: ${{ github.repository }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
