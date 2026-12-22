@@ -97,6 +97,22 @@ export function decide({ pr, files, removed, checks, statuses, comments }) {
   return { merge: reasons.length === 0, reasons, needsYou, findings };
 }
 
+/** The PR comment: what blocks the merge, in enough detail to act on without opening the run log. */
+export function report(repo, number, head, result, comments) {
+  if (result.merge) return `${GATE}\n**Merge gate:** merged.`;
+  const clean = (text) => text.replaceAll('<!--', '&lt;!--').replaceAll('**', '');
+  const open = result.findings.filter((f) => f.state === 'ACTIVE')
+    .map((f) => `  - ${clean(f.body.split('\n')[0])} (\`${f.path}:${f.line_start}\`)`);
+  const review = comments.findLast((c) => trusted(c) && c.body.includes('pr-agent-review-state'));
+  return [
+    GATE,
+    `**Merge gate:** \`${head.slice(0, 7)}\` not merged because:`,
+    ...result.reasons.map((r) => `- ${r}` + (r.endsWith('open review finding(s)') ? `\n${open.join('\n')}` : '')),
+    ...(open.length ? ['', 'Fix each finding, or answer it under `## Review answers` in the description, then comment `/review`.'] : []),
+    ...(review ? ['', `[Read the review](https://github.com/${repo}/pull/${number}#issuecomment-${review.id})`] : []),
+  ].join('\n');
+}
+
 /** The model must vouch for every finding; a missing or odd verdict holds. */
 export function judgeVerdicts(findings, text) {
   let verdicts;
@@ -216,10 +232,13 @@ async function handle(repo, number, dry) {
     try { gh('api', '-X', 'DELETE', `repos/${repo}/git/refs/heads/${pr.ref}`); } catch { console.log('could not delete the branch'); }
     gh('api', '-X', 'POST', `repos/${repo}/issues/${number}/labels`, '-f', 'labels[]=auto-merged');
   }
-  const body = `${GATE}\n**Merge gate:** ${result.merge ? 'merged.' : `held because:\n${result.reasons.map((r) => `- ${r}`).join('\n')}`}`;
+  const body = report(repo, number, pr.head, result, comments);
   const old = comments.find((c) => GATE_AUTHORS.includes(c.author) && c.body.startsWith(GATE));
-  if (!old) post(repo, number, body);
-  else if (old.body !== body) gh('api', '-X', 'PATCH', `repos/${repo}/issues/comments/${old.id}`, '-f', `body=${body}`);
+  // A new comment, not an edit, so the current reason is at the bottom of the thread.
+  if (old?.body !== body) {
+    post(repo, number, body);
+    if (old) gh('api', '-X', 'DELETE', `repos/${repo}/issues/comments/${old.id}`);
+  }
   const labelled = pr.labels.includes('needs-you');
   if (result.needsYou && !labelled) gh('api', '-X', 'POST', `repos/${repo}/issues/${number}/labels`, '-f', 'labels[]=needs-you');
   if (!result.needsYou && labelled) gh('api', '-X', 'DELETE', `repos/${repo}/issues/${number}/labels/needs-you`);

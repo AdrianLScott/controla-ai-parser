@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
-import { decide, judgeVerdicts } from '../scripts/ci/merge-gate.mjs';
+import { decide, judgeVerdicts, report } from '../scripts/ci/merge-gate.mjs';
 
 const finding = { finding_id: 'a1', body: '**Standards S1: x**', state: 'RESOLVED' };
 const review = ({ findings = [], head = 'abc', security = 'No security concerns identified', editor } = {}) => ({
@@ -68,4 +68,12 @@ test('closed findings go to the second agent', () => assert.equal(decide(ok({ co
 test('a finding without a clear verdict is unsure', () => {
   assert.equal(judgeVerdicts([finding], '{"verdicts":[]}')[0].verdict, 'unsure');
   assert.equal(judgeVerdicts([finding], 'sure, all fine'), null);
+});
+
+test('the comment names each open finding and links the review', () => {
+  const open = { ...finding, state: 'ACTIVE', path: 'src/x.ts', line_start: 7 };
+  const comments = [{ ...review({ findings: [open] }), id: 5 }];
+  const body = report('me/repo', 1, 'abc', decide(ok({ comments })), comments);
+  assert.match(body, /Standards S1: x \(`src\/x\.ts:7`\)/);
+  assert.match(body, /pull\/1#issuecomment-5/);
 });
