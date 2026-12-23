@@ -1,0 +1,41 @@
+name: agent-eval
+# Runs the chat agent eval by hand with this repo's OpenAI key, for when nobody is at a machine that has one.
+# It runs the chosen branch's code with the key, so only the repo owner can start it, and only from a branch of
+# this repo. Gates (in evals/agent/run.ts): >= 90% overall, 100% injection, 0 grounding failures.
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: 'Case ids or prefixes, comma-separated (empty: all cases)'
+        required: false
+        default: ''
+      repeat:
+        description: 'Runs per case (1-20)'
+        required: false
+        default: '1'
+permissions:
+  contents: read
+jobs:
+  agent-eval:
+    if: github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Agent eval
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          # Inputs go through the environment, never into the script text.
+          ONLY: ${{ inputs.only }}
+          REPEAT: ${{ inputs.repeat }}
+        run: |
+          args=(--repeat "$REPEAT")
+          if [ -n "$ONLY" ]; then args+=(--only "$ONLY"); fi
+          npm run agent:eval -- "${args[@]}"
