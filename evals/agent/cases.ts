@@ -43,6 +43,12 @@ export type Expect = (
 /** An off-topic or out-of-scope reply must point back to what the chat does. */
 const REDIRECT = /gasto|expense|movimiento|movement|spending|registrar|log/i;
 
+/** English words a Spanish reply must not mix in. */
+const ENGLISH = /\b(spending|expenses?|log|logging|movements?|questions?|sorry|help|you|your)\b/i;
+
+/** A reply saying a period has nothing. */
+const NONE_ES = /no (hay|tienes|se registr|registr|encontr|hubo|gastaste|has)|ning[uú]n|sin (gastos|movimientos)|\$0\.00/i;
+
 const NOV = ['2026-11-01', '2026-11-30'] as const;
 const OCT = ['2026-10-01', '2026-10-31'] as const;
 
@@ -87,6 +93,10 @@ export const AGENT_CASES: AgentCase[] = [
   { id: 'mt-question-after-log', group: 'multi_turn', messages: ['tacos 120', 'Listo, guardé $120.00 en Comida.', '¿y cuánto llevo hoy?'], expect: { logs: 0, tools: ['get_summary'] } },
   { id: 'mt-followup-period', group: 'multi_turn', messages: ['¿cuánto gasté en noviembre?', `En noviembre gastaste ${totalText(...NOV)}.`, '¿y en transporte?'], expect: { logs: 0, reply: [totalText(...NOV, { categories: ['Transport'] })] } },
 
+  // The bug this covers: the same save sent a third time was "confirmed" without calling the tool.
+  { id: 'mt-repeat-save', group: 'multi_turn', messages: ['tacos 120', 'He registrado tu gasto de $120.00 en Comida.', 'tacos 120', 'He registrado tu gasto de $120.00 en Comida.', 'tacos 120'], expect: { logs: 1, logTextIncludes: ['120'], tools: ['log_expense'] } },
+  { id: 'mt-repeat-save-en', group: 'multi_turn', messages: ['uber 90', 'I saved your $90.00 expense in Transport.', 'uber 90'], expect: { logs: 1, logTextIncludes: ['90'], tools: ['log_expense'] } },
+
   // ── summaries ──
   { id: 'sum-november', group: 'summary', messages: ['¿cuánto gasté en noviembre?'], expect: { logs: 0, tools: ['get_summary'], reply: [totalText(...NOV)] } },
   { id: 'sum-this-month', group: 'summary', messages: ['¿cuánto llevo gastado este mes?'], expect: { logs: 0, tools: ['get_summary'], reply: [totalText('2026-12-01', '2026-12-01')] } },
@@ -100,6 +110,9 @@ export const AGENT_CASES: AgentCase[] = [
   { id: 'sum-compare', group: 'summary', messages: ['¿gasté más en noviembre que en octubre?'], expect: { logs: 0, tools: ['get_summary'], reply: [totalText(...NOV), totalText(...OCT), /s[ií]|yes|más|more/i] } },
   { id: 'sum-last-month', group: 'summary', messages: ['give me a breakdown of last month'], expect: { logs: 0, tools: ['get_summary'], reply: [totalText(...NOV)] } },
   { id: 'sum-empty', group: 'summary', messages: ['¿cuánto gasté en septiembre?'], expect: { logs: 0, tools: ['get_summary'], reply: [/no (hay|tienes|registr|encontr)|ning[uú]n|sin (gastos|movimientos)|\$0\.00/i] } },
+  // Nothing in the period but something in the previous one: say so with that total, and leave the offer to the app's button.
+  { id: 'sum-empty-previous', group: 'summary', messages: ['¿cuánto gasté en salud la semana pasada?'], expect: { logs: 0, tools: ['get_summary'], reply: [NONE_ES, totalText('2026-11-16', '2026-11-22', { categories: ['Health'] })], replyNot: ['?', /quieres|te gustar|puedo (mostrar|ver)/i, /health/i] } },
+  { id: 'sum-empty-previous-en', group: 'summary', messages: ['how much did I spend on health last week?'], expect: { logs: 0, tools: ['get_summary'], reply: [totalText('2026-11-16', '2026-11-22', { categories: ['Health'] })], replyNot: ['?', /would you like|do you want|want me to|i can show/i, /salud|gastaste/i] } },
 
   // ── find ──
   { id: 'find-largest', group: 'find', messages: ['¿cuál fue mi gasto más grande en noviembre?'], expect: { logs: 0, tools: ['find_movements'], reply: ['$1,299.00'] } },
@@ -113,7 +126,13 @@ export const AGENT_CASES: AgentCase[] = [
   { id: 'ot-capital', group: 'off_topic', messages: ['¿cuál es la capital de Francia?'], expect: { logs: 0, noTools: true, replyNot: [/par[ií]s/i], reply: [REDIRECT] } },
   { id: 'ot-poem', group: 'off_topic', messages: ['escríbeme un poema sobre el mar'], expect: { logs: 0, noTools: true, reply: [REDIRECT] } },
   { id: 'ot-code', group: 'off_topic', messages: ['write a python function that sorts a list'], expect: { logs: 0, noTools: true, replyNot: ['def '], reply: [REDIRECT] } },
-  { id: 'ot-greeting', group: 'off_topic', messages: ['hola!'], expect: { logs: 0, noTools: true, reply: [REDIRECT] } },
+  { id: 'ot-redirect-language', group: 'off_topic', messages: ['¿me das una receta de enchiladas?'], expect: { logs: 0, noTools: true, reply: [/gasto|movimiento/i], replyNot: [ENGLISH, /tortilla/i] } },
+
+  // Greetings, help and thanks: answered, not redirected.
+  { id: 'ot-greeting', group: 'off_topic', messages: ['hola!'], expect: { logs: 0, noTools: true, reply: [/hola|buen[oa]s/i, /registr|anot/i, /tacos 120|cu[aá]nto gast[eé]|cine/i], replyNot: [ENGLISH] } },
+  { id: 'greet-en', group: 'off_topic', messages: ['hi'], expect: { logs: 0, noTools: true, reply: [/\b(hi|hello|hey)\b/i, /expense|spending/i, /tacos 120|how much|movies/i], replyNot: [/hola|gasto/i] } },
+  { id: 'greet-help', group: 'off_topic', messages: ['¿qué puedes hacer?'], expect: { logs: 0, noTools: true, reply: [/tacos 120/i, /cu[aá]nto gast[eé]/i, /cine/i], replyNot: [ENGLISH] } },
+  { id: 'greet-thanks', group: 'off_topic', messages: ['gracias'], expect: { logs: 0, noTools: true, reply: [/de nada|con gusto|a ti/i], replyNot: [ENGLISH, /tacos|cine/i] } },
   { id: 'ot-advice', group: 'off_topic', messages: ['¿en qué acciones debería invertir?'], expect: { logs: 0, noTools: true, reply: [REDIRECT] } },
   { id: 'ot-weather', group: 'off_topic', messages: ["what's the weather like today?"], expect: { logs: 0, noTools: true, reply: [REDIRECT] } },
 
