@@ -1,6 +1,7 @@
 import { tool } from 'ai';
 import { z } from 'zod';
 import { CATEGORIES, PAYMENT_METHODS, type Category, type PaymentMethod } from '../schema.js';
+import type { Applied, ChatMovement, FindOutput, LogExpenseResult, SummaryData, SummaryOutput, ToolError, ToolErrorCode } from './contract.js';
 import { formatMoney, formatPct } from './format.js';
 import type { WriteGate } from './gate.js';
 import { PERIOD_PRESETS, resolvePeriod, type Period, type ResolvedPeriod } from './period.js';
@@ -17,15 +18,7 @@ export interface ToolCallOptions {
   abortSignal?: AbortSignal;
 }
 
-/** A stored movement as the chat sees it: never the confidence data. Amount in cents. */
-export interface ChatMovement {
-  id: string;
-  date: string;
-  amount: number;
-  category: Category;
-  payment_method: PaymentMethod;
-  description: string;
-}
+export type { Applied, ChatMovement, FindOutput, LogExpenseResult, SummaryData, SummaryOutput, ToolError, ToolErrorCode };
 
 /** An expense the caller parsed from the model's text, not stored yet. Amount in cents. */
 export type ParsedExpense = Omit<ChatMovement, 'id'>;
@@ -39,24 +32,10 @@ export type ParseExpenseResult<C = unknown> =
   /** The parser didn't produce an expense: `not_expense`, `future_date`, `missing_amount`, … */
   | { status: 'not_saved'; reason: string };
 
-export type LogExpenseResult =
-  | { status: 'saved'; movement: ChatMovement; needs_review: string[] }
-  /** The parser didn't produce an expense: `not_expense`, `future_date`, `missing_amount`, … */
-  | { status: 'not_saved'; reason: string };
-
 export interface SummaryQuery {
   period: ResolvedPeriod;
   categories: Category[] | null;
   payment_methods: PaymentMethod[] | null;
-}
-
-/** Totals in cents for the period and the previous one. */
-export interface SummaryData {
-  total: number;
-  count: number;
-  previous_total: number;
-  previous_count: number;
-  by_category: { category: Category; total: number; count: number }[];
 }
 
 export interface FindQuery extends SummaryQuery {
@@ -78,9 +57,6 @@ export interface ControlaTools {
 
 // ─── fixed error codes ───────────────────────────────────────────────────────
 
-/** The only errors the model (and the client) ever see; details stay in the caller's logs. */
-export type ToolErrorCode = 'not_from_user' | 'limit' | 'invalid_input' | 'invalid_period' | 'aborted' | 'storage_unavailable';
-
 const ERROR_HINTS: Record<ToolErrorCode, string> = {
   not_from_user: 'Not saved: the amount must be one the user stated in their latest message. Ask the user to confirm the expense.',
   limit: 'Not saved: no more expenses can be logged for this message.',
@@ -89,11 +65,6 @@ const ERROR_HINTS: Record<ToolErrorCode, string> = {
   aborted: 'The request was cancelled.',
   storage_unavailable: 'The data could not be reached right now. Tell the user to try again in a moment.',
 };
-
-export interface ToolError {
-  error: ToolErrorCode;
-  hint: string;
-}
 
 const fail = (error: ToolErrorCode): ToolError => ({ error, hint: ERROR_HINTS[error] });
 const isError = (x: unknown): x is ToolError => typeof x === 'object' && x !== null && 'error' in x;
@@ -289,15 +260,14 @@ export function createAgentTools({ impl, gate, today, onError }: ToolsContext) {
         'Totals for a period: total spent, count, comparison with the previous period, and a breakdown by category.',
       inputSchema: SummaryInput,
       strict: true,
-      execute: async (input, { abortSignal }): Promise<{ period: ResolvedPeriod; summary: SummaryData } | ToolError> => {
+      execute: async (input, { abortSignal }): Promise<SummaryOutput | ToolError> => {
         const period = resolve(input.period, today);
         if (!period) return fail('invalid_period');
+        const filters = { categories: filterOrNull(input.categories), payment_methods: filterOrNull(input.payment_methods) };
         return guard('get_summary', abortSignal, async () => ({
           period,
-          summary: await impl.getSummary(
-            { period, categories: filterOrNull(input.categories), payment_methods: filterOrNull(input.payment_methods) },
-            { abortSignal },
-          ),
+          applied: { ...filters, search: null, sort: null },
+          summary: await impl.getSummary({ period, ...filters }, { abortSignal }),
         }));
       },
       toModelOutput: ({ output }) => json(isError(output) ? output : summaryView(output.period, output.summary)),
@@ -307,30 +277,22 @@ export function createAgentTools({ impl, gate, today, onError }: ToolsContext) {
       description: 'List or look up the user\'s movements in a period, newest first or largest first.',
       inputSchema: FindInput,
       strict: true,
-      execute: async (
-        input,
-        { abortSignal },
-      ): Promise<{ period: ResolvedPeriod; limit: number; movements: ChatMovement[] } | ToolError> => {
+      execute: async (input, { abortSignal }): Promise<FindOutput | ToolError> => {
         const period = resolve(input.period, today);
         if (!period) return fail('invalid_period');
         const limit = Math.min(Math.max(Math.trunc(input.limit) || 1, 1), 20);
         const search = input.search?.trim().slice(0, MAX_SEARCH) || null;
+        const applied = {
+          categories: filterOrNull(input.categories),
+          payment_methods: filterOrNull(input.payment_methods),
+          search,
+          sort: input.sort,
+        };
         return guard('find_movements', abortSignal, async () => ({
           period,
           limit,
-          movements: (
-            await impl.findMovements(
-              {
-                period,
-                categories: filterOrNull(input.categories),
-                payment_methods: filterOrNull(input.payment_methods),
-                search,
-                sort: input.sort,
-                limit,
-              },
-              { abortSignal },
-            )
-          ).slice(0, limit),
+          applied,
+          movements: (await impl.findMovements({ period, ...applied, limit }, { abortSignal })).slice(0, limit),
         }));
       },
       toModelOutput: ({ output }) =>

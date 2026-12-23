@@ -270,6 +270,13 @@ const agent = createControlaAgent({
 });
 ```
 
+**Tool outputs for clients.** The raw output of each tool (what a UI draws cards from, not what the model sees) is
+described by `controla-ai-parser/agent/contract`: types, runtime guards (`isSummaryOutput`, `isFindOutput`,
+`isLogExpenseResult`, `isToolError`) and fixtures, with no dependencies, so it is safe to import in a browser or
+mobile app. `get_summary` and `find_movements` say which filters were really applied:
+`applied: { categories, payment_methods, search, sort }`, with `null` for none (`search` and `sort` are always `null`
+in a summary). The guards accept unknown extra fields; a contract test pins the exact shapes.
+
 Prompt injection is handled in code, not by asking the model nicely:
 
 - **Write gate** ([`src/agent/gate.ts`](src/agent/gate.ts)): a save passes only when its amount is one the user said

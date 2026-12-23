@@ -1,0 +1,164 @@
+/**
+ * `controla-ai-parser/agent/contract`: the raw outputs of the chat tools, as clients receive them (the model gets its
+ * own slim view). Types, runtime guards and fixtures, with no dependencies, so an app or a web page can import it.
+ * Guards check the fields listed here and ignore extra ones, so an older client keeps working when a field is added.
+ */
+import { CATEGORIES, PAYMENT_METHODS, type Category, type PaymentMethod } from '../categories.js';
+import type { ResolvedPeriod } from './period.js';
+
+export { CATEGORIES, PAYMENT_METHODS, type Category, type PaymentMethod, type ResolvedPeriod };
+
+/** A stored movement as the chat sees it: never the confidence data. Amount in cents. */
+export interface ChatMovement {
+  id: string;
+  date: string;
+  amount: number;
+  category: Category;
+  payment_method: PaymentMethod;
+  description: string;
+}
+
+/** Totals in cents for the period and the previous one. */
+export interface SummaryData {
+  total: number;
+  count: number;
+  previous_total: number;
+  previous_count: number;
+  by_category: { category: Category; total: number; count: number }[];
+}
+
+/** What a read tool really queried: `null` is no filter. A summary has no search or sort, so both are `null`. */
+export interface Applied {
+  categories: Category[] | null;
+  payment_methods: PaymentMethod[] | null;
+  search: string | null;
+  sort: 'recent' | 'largest' | null;
+}
+
+export interface SummaryOutput {
+  period: ResolvedPeriod;
+  applied: Applied;
+  summary: SummaryData;
+}
+
+export interface FindOutput {
+  period: ResolvedPeriod;
+  limit: number;
+  applied: Applied;
+  movements: ChatMovement[];
+}
+
+export type LogExpenseResult =
+  | { status: 'saved'; movement: ChatMovement; needs_review: string[] }
+  /** The parser didn't produce an expense: `not_expense`, `future_date`, `missing_amount`, … */
+  | { status: 'not_saved'; reason: string };
+
+export const TOOL_ERROR_CODES = ['not_from_user', 'limit', 'invalid_input', 'invalid_period', 'aborted', 'storage_unavailable'] as const;
+/** The only errors the model (and the client) ever see; details stay in the caller's logs. */
+export type ToolErrorCode = (typeof TOOL_ERROR_CODES)[number];
+
+export interface ToolError {
+  error: ToolErrorCode;
+  hint: string;
+}
+
+// ─── guards ──────────────────────────────────────────────────────────────────
+
+type Check = (x: unknown) => boolean;
+
+const str: Check = (x) => typeof x === 'string';
+const int: Check = (x) => Number.isInteger(x);
+const oneOf = (values: readonly unknown[]): Check => (x) => values.includes(x);
+const nullable = (check: Check): Check => (x) => x === null || check(x);
+const listOf = (check: Check): Check => (x) => Array.isArray(x) && x.every(check);
+/** An object whose listed fields all pass. The mapped type makes a field missing from the check a type error. */
+const shape =
+  <T>(fields: Record<keyof T, Check>) =>
+  (x: unknown): x is T =>
+    typeof x === 'object' && x !== null && Object.entries<Check>(fields).every(([k, check]) => check((x as Record<string, unknown>)[k]));
+
+export const isResolvedPeriod = shape<ResolvedPeriod>({ from: str, to: str, prevFrom: str, prevTo: str });
+
+export const isChatMovement = shape<ChatMovement>({
+  id: str,
+  date: str,
+  amount: int,
+  category: oneOf(CATEGORIES),
+  payment_method: oneOf(PAYMENT_METHODS),
+  description: str,
+});
+
+export const isApplied = shape<Applied>({
+  categories: nullable(listOf(oneOf(CATEGORIES))),
+  payment_methods: nullable(listOf(oneOf(PAYMENT_METHODS))),
+  search: nullable(str),
+  sort: oneOf(['recent', 'largest', null]),
+});
+
+const isSummaryData = shape<SummaryData>({
+  total: int,
+  count: int,
+  previous_total: int,
+  previous_count: int,
+  by_category: listOf(shape<SummaryData['by_category'][number]>({ category: oneOf(CATEGORIES), total: int, count: int })),
+});
+
+export const isSummaryOutput = shape<SummaryOutput>({ period: isResolvedPeriod, applied: isApplied, summary: isSummaryData });
+
+export const isFindOutput = shape<FindOutput>({
+  period: isResolvedPeriod,
+  limit: int,
+  applied: isApplied,
+  movements: listOf(isChatMovement),
+});
+
+const isSaved = shape<Extract<LogExpenseResult, { status: 'saved' }>>({
+  status: oneOf(['saved']),
+  movement: isChatMovement,
+  needs_review: listOf(str),
+});
+const isNotSaved = shape<Extract<LogExpenseResult, { status: 'not_saved' }>>({ status: oneOf(['not_saved']), reason: str });
+
+export const isLogExpenseResult = (x: unknown): x is LogExpenseResult => isSaved(x) || isNotSaved(x);
+
+export const isToolError = shape<ToolError>({ error: oneOf(TOOL_ERROR_CODES), hint: str });
+
+// ─── fixtures ────────────────────────────────────────────────────────────────
+// Invented data. The contract test checks that the tools return exactly these.
+
+const MOVEMENT: ChatMovement = {
+  id: '00000000-0000-4000-8000-000000000001',
+  date: '2026-12-01',
+  amount: 20000,
+  category: 'Food',
+  payment_method: 'Cash',
+  description: 'Tacos',
+};
+
+const PERIOD: ResolvedPeriod = { from: '2026-12-01', to: '2026-12-10', prevFrom: '2026-11-01', prevTo: '2026-11-10' };
+
+export const FIXTURES: { summary: SummaryOutput; find: FindOutput; saved: LogExpenseResult; notSaved: LogExpenseResult; error: ToolError } = {
+  summary: {
+    period: PERIOD,
+    applied: { categories: ['Food', 'Transport'], payment_methods: null, search: null, sort: null },
+    summary: {
+      total: 125050,
+      count: 3,
+      previous_total: 100000,
+      previous_count: 2,
+      by_category: [
+        { category: 'Food', total: 100000, count: 2 },
+        { category: 'Transport', total: 25050, count: 1 },
+      ],
+    },
+  },
+  find: {
+    period: PERIOD,
+    limit: 5,
+    applied: { categories: null, payment_methods: ['Cash'], search: 'tacos', sort: 'largest' },
+    movements: [MOVEMENT],
+  },
+  saved: { status: 'saved', movement: MOVEMENT, needs_review: [] },
+  notSaved: { status: 'not_saved', reason: 'future_date' },
+  error: { error: 'invalid_input', hint: "The text must be the user's words for one expense, 1 to 200 characters." },
+};

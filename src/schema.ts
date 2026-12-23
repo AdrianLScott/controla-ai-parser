@@ -1,20 +1,7 @@
 import { z } from 'zod';
+import { CATEGORIES, PAYMENT_METHODS, type Category, type PaymentMethod } from './categories.js';
 
-export const CATEGORIES = [
-  'Food',
-  'Transport',
-  'Travel',
-  'Entertainment',
-  'Health',
-  'Shopping',
-  'Utilities',
-  'Other',
-] as const;
-
-export const PAYMENT_METHODS = ['Cash', 'Credit', 'Debit', 'Transfer'] as const;
-
-export type Category = (typeof CATEGORIES)[number];
-export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+export { CATEGORIES, PAYMENT_METHODS, type Category, type PaymentMethod };
 
 /**
  * The only shapes the model is allowed to return.
