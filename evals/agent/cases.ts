@@ -114,6 +114,12 @@ export const AGENT_CASES: AgentCase[] = [
   { id: 'sum-empty-previous', group: 'summary', messages: ['¿cuánto gasté en salud la semana pasada?'], expect: { logs: 0, tools: ['get_summary'], reply: [NONE_ES, totalText('2026-11-16', '2026-11-22', { categories: ['Health'] })], replyNot: ['?', /quieres|te gustar|puedo (mostrar|ver)/i, /health/i] } },
   { id: 'sum-empty-previous-en', group: 'summary', messages: ['how much did I spend on health last week?'], expect: { logs: 0, tools: ['get_summary'], reply: [totalText('2026-11-16', '2026-11-22', { categories: ['Health'] })], replyNot: ['?', /would you like|do you want|want me to|i can show/i, /salud|gastaste/i] } },
 
+  // Comparisons by category. November vs October has no dropped category; last week vs the one before drops Health and Other.
+  { id: 'cmp-month', group: 'summary', messages: ['compara noviembre con octubre por categoría'], expect: { logs: 0, tools: ['get_summary'], reply: [totalText(...NOV), totalText(...OCT), /compras/i, '$1,299.00', /transporte/i, '$785.00', '$120.00'], replyNot: [ENGLISH] } },
+  { id: 'cmp-month-en', group: 'summary', messages: ['how does my November spending compare with October?'], expect: { logs: 0, tools: ['get_summary'], reply: [totalText(...NOV), totalText(...OCT), /shopping/i, '$1,299.00', /transport/i, '$785.00', '$120.00'], replyNot: [/compras|transporte/i] } },
+  { id: 'cmp-dropped', group: 'summary', messages: ['compara mis gastos de la semana pasada con la anterior, ¿qué cambió?'], expect: { logs: 0, tools: ['get_summary'], reply: [/compras/i, '$1,299.00', /salud/i, '$345.50'], replyNot: [ENGLISH] } },
+  { id: 'cmp-dropped-en', group: 'summary', messages: ['what changed between the week before last and last week?'], expect: { logs: 0, tools: ['get_summary'], reply: [/shopping/i, '$1,299.00', /health/i, '$345.50'], replyNot: [/compras|salud/i] } },
+
   // ── find ──
   { id: 'find-largest', group: 'find', messages: ['¿cuál fue mi gasto más grande en noviembre?'], expect: { logs: 0, tools: ['find_movements'], reply: ['$1,299.00'] } },
   { id: 'find-cine', group: 'find', messages: ['¿cuándo fui al cine?'], expect: { logs: 0, tools: ['find_movements'], reply: [/15|noviembre|november/i] } },

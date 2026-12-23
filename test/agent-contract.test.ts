@@ -73,8 +73,14 @@ describe('agent contract: model-facing views', () => {
       previous_total_text: '$1,000.00',
       change_text: '+25%',
       by_category: [
-        { category: 'Food', total_text: '$1,000.00', pct_text: '80%', count_text: '2' },
-        { category: 'Transport', total_text: '$250.50', pct_text: '20%', count_text: '1' },
+        { category: 'Food', total_text: '$1,000.00', pct_text: '80%', count_text: '2', previous_total_text: '$800.00' },
+        { category: 'Transport', total_text: '$250.50', pct_text: '20%', count_text: '1', previous_total_text: '$0.00' },
+      ],
+      dropped_categories: [{ category: 'Health', previous_total_text: '$200.00' }],
+      biggest_changes: [
+        { category: 'Transport', total_text: '$250.50', previous_total_text: '$0.00' },
+        { category: 'Food', total_text: '$1,000.00', previous_total_text: '$800.00' },
+        { category: 'Health', total_text: '$0.00', previous_total_text: '$200.00' },
       ],
     });
   });
@@ -91,12 +97,29 @@ describe('agent contract: model-facing views', () => {
   });
 });
 
+describe('agent contract: a backend without the previous amounts per category', () => {
+  const { dropped_categories: _, ...data } = summary.summary;
+  const older = { ...data, by_category: data.by_category.map(({ previous_total: __, ...c }) => c) };
+
+  it('is accepted by the guard, and the model view has no comparison fields', async () => {
+    expect(isSummaryOutput({ ...summary, summary: older })).toBe(true);
+    const tool = createAgentTools({ impl: { ...impl, getSummary: async () => older }, gate: createWriteGate(''), today: '2026-12-10' })
+      .get_summary as unknown as { execute: (i: unknown, o: object) => Promise<unknown>; toModelOutput: (o: object) => { value: object } };
+    const view = JSON.stringify(tool.toModelOutput({ output: await tool.execute(SUMMARY_IN, {}) }).value);
+    expect(view).not.toMatch(/dropped_categories|biggest_changes/);
+    expect(view.match(/previous_total_text/g)).toHaveLength(1);
+  });
+});
+
 describe('agent contract: guards', () => {
   it('accept extra fields, and reject wrong or missing ones', () => {
     expect(isFindOutput({ ...find, later: true })).toBe(true);
     expect(isSummaryOutput({ ...summary, applied: undefined })).toBe(false);
     expect(isSummaryOutput({ ...summary, summary: { ...summary.summary, total: '1' } })).toBe(false);
     expect(isFindOutput({ ...find, applied: { ...find.applied, categories: ['Pets'] } })).toBe(false);
+    const withData = (patch: object) => ({ ...summary, summary: { ...summary.summary, ...patch } });
+    expect(isSummaryOutput(withData({ dropped_categories: [{ category: 'Health' }] }))).toBe(false);
+    expect(isSummaryOutput(withData({ by_category: [{ category: 'Food', total: 1, count: 1, previous_total: '1' }] }))).toBe(false);
     expect(isFindOutput({ ...find, movements: [{ ...movement, amount: 1.5 }] })).toBe(false);
     expect(isLogExpenseResult({ status: 'saved' })).toBe(false);
     expect(isToolError({ error: 'other', hint: 'x' })).toBe(false);
