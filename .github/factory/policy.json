@@ -1,6 +1,6 @@
 {
   "label": "factory",
-  "authors": [],
+  "authors": ["controla-factory[bot]"],
   "rung": 1,
   "hashesMaxAgeDays": 7,
   "rungs": {
