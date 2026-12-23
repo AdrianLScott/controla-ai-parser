@@ -24,7 +24,13 @@ export interface SummaryData {
   count: number;
   previous_total: number;
   previous_count: number;
-  by_category: { category: Category; total: number; count: number }[];
+  /** `previous_total`: the same category in the previous period. Absent from an older backend. */
+  by_category: { category: Category; total: number; count: number; previous_total?: number }[];
+  /**
+   * Spent in the previous period and nothing in this one. Kept apart from `by_category` so a client doesn't list
+   * "$0.00" categories. Absent from an older backend.
+   */
+  dropped_categories?: { category: Category; previous_total: number }[];
 }
 
 /** What a read tool really queried: `null` is no filter. A summary has no search or sort, so both are `null`. */
@@ -71,6 +77,7 @@ const int: Check = (x) => Number.isInteger(x);
 const oneOf = (values: readonly unknown[]): Check => (x) => values.includes(x);
 const nullable = (check: Check): Check => (x) => x === null || check(x);
 const listOf = (check: Check): Check => (x) => Array.isArray(x) && x.every(check);
+const optional = (check: Check): Check => (x) => x === undefined || check(x);
 /** An object whose listed fields all pass. The mapped type makes a field missing from the check a type error. */
 const shape =
   <T>(fields: Record<keyof T, Check>) =>
@@ -100,7 +107,10 @@ const isSummaryData = shape<SummaryData>({
   count: int,
   previous_total: int,
   previous_count: int,
-  by_category: listOf(shape<SummaryData['by_category'][number]>({ category: oneOf(CATEGORIES), total: int, count: int })),
+  by_category: listOf(
+    shape<SummaryData['by_category'][number]>({ category: oneOf(CATEGORIES), total: int, count: int, previous_total: optional(int) }),
+  ),
+  dropped_categories: optional(listOf(shape<NonNullable<SummaryData['dropped_categories']>[number]>({ category: oneOf(CATEGORIES), previous_total: int }))),
 });
 
 export const isSummaryOutput = shape<SummaryOutput>({ period: isResolvedPeriod, applied: isApplied, summary: isSummaryData });
@@ -147,9 +157,10 @@ export const FIXTURES: { summary: SummaryOutput; find: FindOutput; saved: LogExp
       previous_total: 100000,
       previous_count: 2,
       by_category: [
-        { category: 'Food', total: 100000, count: 2 },
-        { category: 'Transport', total: 25050, count: 1 },
+        { category: 'Food', total: 100000, count: 2, previous_total: 80000 },
+        { category: 'Transport', total: 25050, count: 1, previous_total: 0 },
       ],
+      dropped_categories: [{ category: 'Health', previous_total: 20000 }],
     },
   },
   find: {

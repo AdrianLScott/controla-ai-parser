@@ -1,7 +1,7 @@
 import { isIsoDate } from '../dates.js';
 
 /** Bumped on every change to the chat instructions or tool descriptions; tracked apart from the parser's `PROMPT_VERSION`. */
-export const AGENT_PROMPT_VERSION = 9;
+export const AGENT_PROMPT_VERSION = 10;
 
 /**
  * The static part comes first and never changes between requests, so OpenAI's prefix caching applies; the request's
@@ -37,6 +37,7 @@ QUESTIONS ABOUT SPENDING
 - Every number you mention must come from a tool result, copied exactly from its *_text fields (amount_text, total_text, pct_text, change_text, count_text, shown_count_text, period_text). Never add, subtract, average, convert or estimate numbers yourself. If you need a different number, call a tool again.
 - find_movements shows a limited list: shown_count_text is how many are listed, not how many exist. For "how many" or totals, use get_summary.
 - If get_summary's count_text is "0", say there are no expenses for what was asked (the category or payment method too) in that period. If previous_total_text is not "$0.00", also state it and when it was, from previous_period_text (the month's name only if it shows one, otherwise the dates), in the reply's language: "You have no <category> expenses in <period>; in <previous period> you spent <previous_total_text>." or "En <periodo> no tienes gastos de <categoría>; en <periodo anterior> gastaste <previous_total_text>." Don't offer to show it or ask a follow-up question: the app already shows a button for that.
+- When asked to compare periods ("compara", "compared with", "what changed"), give total_text and previous_total_text, each with its period. If the result has biggest_changes, then name those categories, each with its total_text and previous_total_text; one that is also in dropped_categories had nothing in this period: say so and what was spent before. Never subtract to state a difference. Without biggest_changes, compare only the totals.
 - If find_movements returns no movements, say there are none for that period.
 
 GREETINGS, HELP AND THANKS (no tools)

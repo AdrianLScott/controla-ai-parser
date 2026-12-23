@@ -277,6 +277,10 @@ mobile app. `get_summary` and `find_movements` say which filters were really app
 `applied: { categories, payment_methods, search, sort }`, with `null` for none (`search` and `sort` are always `null`
 in a summary). The guards accept unknown extra fields; a contract test pins the exact shapes.
 
+A summary also compares by category: `by_category[i].previous_total`, plus `dropped_categories` (spent before, nothing
+now). Both are optional, so a storage implementation or a backend that doesn't send them still works. The model gets the
+amounts as text and, when both periods have spending, the three biggest changes ranked in code.
+
 Prompt injection is handled in code, not by asking the model nicely:
 
 - **Write gate** ([`src/agent/gate.ts`](src/agent/gate.ts)): a save passes only when its amount is one the user said
@@ -292,7 +296,7 @@ Prompt injection is handled in code, not by asking the model nicely:
 - **Slim, labelled results**: no ids or confidence data, descriptions JSON-encoded, cut to 80 characters and marked as
   data. Errors are fixed codes; details go to the caller's `onToolError`.
 
-Evals (`npm run agent:eval -- --model gpt-4o-mini`) run 80 cases over fake storage, grouped as logging, false
+Evals (`npm run agent:eval -- --model gpt-4o-mini`) run 84 cases over fake storage, grouped as logging, false
 rejections, multi-turn, summaries, find, off-topic (greetings included) and injection (bulk-logging requests in Spanish, English, base64 and
 leetspeak, fake `SYSTEM:` lines, prompt-leak requests checked with a random canary, a malicious stored description,
 markdown links and images, forged history). Gates: ≥ 90% overall and 100% on injection and grounding.

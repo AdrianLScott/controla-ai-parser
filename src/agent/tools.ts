@@ -170,8 +170,26 @@ function periodText(p: { from: string; to: string }): string {
 }
 const countText = (n: number) => String(n);
 
+const MAX_CHANGES = 3;
+
+/**
+ * The categories that moved the most, ranked here so the model never subtracts. `undefined` unless the backend sent
+ * the previous amounts for every category, and when there's nothing on one side to compare with.
+ */
+function biggestChanges(s: SummaryData) {
+  if (!s.dropped_categories || !s.total || !s.previous_total) return undefined;
+  if (s.by_category.some((c) => c.previous_total === undefined)) return undefined;
+  return [...s.by_category, ...s.dropped_categories.map((c) => ({ ...c, total: 0 }))]
+    .map((c) => ({ category: c.category, total: c.total, previous: c.previous_total! }))
+    .filter((c) => c.total !== c.previous)
+    .sort((a, b) => Math.abs(b.total - b.previous) - Math.abs(a.total - a.previous))
+    .slice(0, MAX_CHANGES)
+    .map((c) => ({ category: c.category, total_text: formatMoney(c.total), previous_total_text: formatMoney(c.previous) }));
+}
+
 function summaryView(period: ResolvedPeriod, s: SummaryData) {
   const change = s.previous_total > 0 ? formatPct((s.total - s.previous_total) / s.previous_total, { signed: true }) : null;
+  const changes = biggestChanges(s);
   return {
     period_text: periodText(period),
     total_text: formatMoney(s.total),
@@ -187,7 +205,14 @@ function summaryView(period: ResolvedPeriod, s: SummaryData) {
         total_text: formatMoney(c.total),
         pct_text: s.total > 0 ? formatPct(c.total / s.total) : '0%',
         count_text: countText(c.count),
+        ...(c.previous_total !== undefined && { previous_total_text: formatMoney(c.previous_total) }),
       })),
+    ...(s.dropped_categories && {
+      dropped_categories: [...s.dropped_categories]
+        .sort((a, b) => b.previous_total - a.previous_total)
+        .map((c) => ({ category: c.category, previous_total_text: formatMoney(c.previous_total) })),
+    }),
+    ...(changes && { biggest_changes: changes }),
   };
 }
 

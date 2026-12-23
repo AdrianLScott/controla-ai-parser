@@ -91,12 +91,15 @@ export function fakeStorage() {
         c.count++;
         byCat.set(x.category, c);
       }
+      const prevByCat = new Map<ChatMovement['category'], number>();
+      for (const x of prev) prevByCat.set(x.category, (prevByCat.get(x.category) ?? 0) + x.amount);
       return {
         total: cur.reduce((s, x) => s + x.amount, 0),
         count: cur.length,
         previous_total: prev.reduce((s, x) => s + x.amount, 0),
         previous_count: prev.length,
-        by_category: [...byCat].map(([category, c]) => ({ category, ...c })),
+        by_category: [...byCat].map(([category, c]) => ({ category, ...c, previous_total: prevByCat.get(category) ?? 0 })),
+        dropped_categories: [...prevByCat].filter(([category]) => !byCat.has(category)).map(([category, previous_total]) => ({ category, previous_total })),
       };
     },
     async findMovements(q: FindQuery) {
