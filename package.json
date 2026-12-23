@@ -32,6 +32,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "eval": "tsx evals/run.ts",
+    "factory:build": "tsx scripts/factory/build.ts",
     "prepublishOnly": "npm run typecheck && npm test && npm run build && npm run smoke",
     "smoke": "node scripts/smoke.mjs",
     "agent:eval": "tsx evals/agent/run.ts",
