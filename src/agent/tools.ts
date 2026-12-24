@@ -348,7 +348,7 @@ export function createAgentTools({ impl, gate, today, onError }: ToolsContext) {
 
     get_trend: tool({
       description:
-        'Week-by-week totals for the last few calendar weeks up to today, optionally by category or payment method. Only for weekly or trend questions.',
+        'Week-by-week totals for the last few calendar weeks up to today, optionally by category or payment method. Only for week-by-week questions: not for past periods, monthly or daily trends, or an item or place named in descriptions.',
       inputSchema: TrendInput,
       strict: true,
       execute: async (input, { abortSignal }): Promise<TrendOutput | ToolError> => {
