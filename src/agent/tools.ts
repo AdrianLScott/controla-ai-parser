@@ -145,11 +145,25 @@ export const FindInput = z.object({
 
 /** Small models fill a nullable text with these instead of null. */
 const given = (x: string | null) => !!x?.trim() && !/^(null|none|n\/a)$/i.test(x.trim());
-/** "Recent weeks" copied into named_period is what the trend shows anyway. */
-const RECENT = /semana|week|recient|recent/i;
+/**
+ * "The last 4 weeks" copied into named_period is what the trend shows anyway. Every word must be one of these, so a
+ * month, a year or a date next to "semana" ("semana a semana en octubre") is still a past period.
+ */
+const RECENT_WORDS = new Set(
+  (
+    'last past recent latest current this these the few my week weeks weekly by over ' +
+    'a por la las mi mis esta estas ultima ultimas pasada pasadas reciente recientes actual semana semanas semanal ' +
+    'two three four five six seven eight nine ten eleven twelve ' +
+    'dos tres cuatro cinco seis siete ocho nueve diez once doce'
+  ).split(' '),
+);
+const isRecentWeeks = (period: string) => {
+  const words = period.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]+/g) ?? [];
+  return words.every((w) => /^\d{1,2}$/.test(w) || RECENT_WORDS.has(w));
+};
 
 function trendCovers({ step, named_period, named_item }: z.infer<typeof TrendInput>): boolean {
-  return step === 'week' && !(given(named_period) && !RECENT.test(named_period!)) && !given(named_item);
+  return step === 'week' && !(given(named_period) && !isRecentWeeks(named_period!)) && !given(named_item);
 }
 
 type PeriodIn = z.infer<typeof PeriodInput>;

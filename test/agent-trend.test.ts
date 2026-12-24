@@ -81,7 +81,7 @@ describe('get_trend model view', () => {
     const storage = async () => {
       throw new Error('storage was asked');
     };
-    for (const input of [{ named_period: 'octubre' }, { step: 'month' }, { step: 'day' }, { named_item: 'tacos' }]) {
+    for (const input of [{ named_period: 'octubre' }, { named_period: 'semana a semana en octubre' }, { named_period: 'semana del 5 al 11' }, { named_period: 'weeks of 2025' }, { step: 'month' }, { step: 'day' }, { named_item: 'tacos' }]) {
       const { output, view } = await run([1, 2], input, storage);
       expect(output.error).toBe('trend_not_covered');
       expect(view.error).toBe('trend_not_covered');
@@ -89,7 +89,7 @@ describe('get_trend model view', () => {
   });
 
   it('answers when the copied fields say nothing new', async () => {
-    for (const input of [{ named_period: 'last 4 weeks' }, { named_period: 'null', named_item: ' ' }]) {
+    for (const input of [{ named_period: 'last 4 weeks' }, { named_period: 'las últimas cuatro semanas' }, { named_period: 'null', named_item: ' ' }]) {
       expect((await run([1, 2], input)).output.weeks).toHaveLength(2);
     }
   });
