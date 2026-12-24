@@ -4,7 +4,7 @@ import { CATEGORIES, PAYMENT_METHODS, type Category, type PaymentMethod } from '
 import type { Applied, ChatMovement, FindOutput, LogExpenseResult, SummaryData, SummaryOutput, ToolError, ToolErrorCode, TrendOutput, TrendWeek } from './contract.js';
 import { formatMoney, formatPct } from './format.js';
 import type { WriteGate } from './gate.js';
-import { MAX_WEEKS, MIN_WEEKS, PERIOD_PRESETS, resolvePeriod, resolveWeeks, type Period, type ResolvedPeriod, type Week } from './period.js';
+import { PERIOD_PRESETS, resolvePeriod, resolveWeeks, type Period, type ResolvedPeriod, type Week } from './period.js';
 
 /**
  * The chat's four tools. The caller (the backend) injects plain async functions that do the storage work, already
@@ -126,12 +126,12 @@ export const TrendInput = z.object({
   named_period: z
     .string()
     .nullable()
-    .describe('A month, year or past period the user named, copied ("octubre", "last month"); null if none. "Last 4 weeks" is not one: use weeks'),
+    .describe('A month, year or past period the user named, copied ("octubre", "last month"); null if none. A number of recent weeks is not one'),
   named_item: z
     .string()
     .nullable()
     .describe('The thing the user wants the trend of, copied, when it is not a category or payment method ("tacos", "uber", "oxxo"); else null'),
-  weeks: z.number().int().nullable().describe(`How many weeks, ${MIN_WEEKS} to ${MAX_WEEKS}. Null when the user gave no number: never ask for it`),
+  weeks: z.number().int().nullable().describe('The number of weeks, only if the user wrote one. Otherwise null: never choose or ask for a number'),
   ...Filters,
 });
 
@@ -298,7 +298,7 @@ function extremes(weeks: TrendWeek[]) {
 const TREND_NOTE =
   "The app already shows every week: don't list or add them up. Say how many weeks (weeks_count_text) and their total_text, highest_week and lowest_week if present, " +
   "each with its dates and total_text, and the in_progress week's total so far. That week isn't over, so don't call it a drop. " +
-  'If no_expenses, say there are none in those weeks.';
+  "If no_expenses, say there are none in those weeks. Write in the language of the user's latest message.";
 
 function trendView(asked: number | null, weeks: TrendWeek[]) {
   return {
