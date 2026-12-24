@@ -75,7 +75,7 @@ const ERROR_HINTS: Record<ToolErrorCode, string> = {
   invalid_input: "The text must be the user's words for one expense, 1 to 200 characters.",
   invalid_period: 'The period could not be resolved. Set a preset, or last_days from 1 to 366, or from and to as YYYY-MM-DD with from not after to.',
   trend_not_covered:
-    'No trend was made. Tell the user in one sentence that the weekly trend only covers recent weeks up to today, by category or payment method. If a total or a list would help, call get_summary or find_movements first.',
+    'No trend was made. Tell the user in one sentence that the weekly trend only covers recent weeks up to today, by category or payment method. Give no amounts.',
   aborted: 'The request was cancelled.',
   storage_unavailable: 'The data could not be reached right now. Tell the user to try again in a moment.',
 };
@@ -120,16 +120,18 @@ export const LogExpenseInput = z.object({
 
 export const SummaryInput = z.object({ period: PeriodInput, ...Filters });
 
+/** `not_covered` comes first: the model fills the fields in order, so it settles what was asked before anything else. */
 export const TrendInput = z.object({
-  weeks: z.number().int().nullable().describe(`How many weeks, ${MIN_WEEKS} to ${MAX_WEEKS}; null if the user gave no number`),
-  ...Filters,
   not_covered: z
     .enum(['past_period', 'monthly_or_daily', 'item_or_place'])
     .nullable()
     .describe(
-      'past_period: weeks inside a past month or period. monthly_or_daily: a trend by month or by day. ' +
+      'past_period: the question names a past month or period ("semana a semana en octubre"). ' +
+        'monthly_or_daily: it asks for a trend by month or by day ("monthly trend"). ' +
         'item_or_place: a trend of something named in descriptions, like "tacos", "uber" or "oxxo", which are not categories. Else null.',
     ),
+  weeks: z.number().int().nullable().describe(`How many weeks, ${MIN_WEEKS} to ${MAX_WEEKS}. Null when the user gave no number: never ask for it`),
+  ...Filters,
 });
 
 export const FindInput = z.object({
@@ -265,6 +267,12 @@ function extremes(weeks: TrendWeek[]) {
   return { highest_week: view(highest), lowest_week: view(lowest) };
 }
 
+/** Sent with the result instead of in the instructions, where longer rules made the model worse at unrelated messages. */
+const TREND_NOTE =
+  "The app already shows every week: don't list or add them up. Say how many weeks (weeks_count_text), highest_week and lowest_week if present, " +
+  "each with its dates and total_text, and the in_progress week's total so far. That week isn't over, so don't call it a drop. " +
+  'If no_expenses, say there are none in those weeks.';
+
 function trendView(asked: number | null, weeks: TrendWeek[]) {
   return {
     weeks_count_text: countText(weeks.length),
@@ -277,6 +285,7 @@ function trendView(asked: number | null, weeks: TrendWeek[]) {
       ...(w.in_progress && { in_progress: true }),
     })),
     ...extremes(weeks),
+    note: TREND_NOTE,
   };
 }
 
@@ -357,7 +366,7 @@ export function createAgentTools({ impl, gate, today, onError }: ToolsContext) {
 
     get_trend: tool({
       description:
-        'Week-by-week totals for the last few calendar weeks up to today, optionally by category or payment method. For trend questions only.',
+        'How spending moves week by week over the recent weeks. Only for "semana a semana", "tendencia", "weekly trend" and the like; never for totals, lists, one week, or comparing two periods.',
       inputSchema: TrendInput,
       strict: true,
       execute: async (input, { abortSignal }): Promise<TrendOutput | ToolError> => {
