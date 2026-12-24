@@ -25,6 +25,8 @@ export interface CaseRun {
   /** Texts that reached storage (after the gate). */
   logged: string[];
   toolCalls: string[];
+  /** What the model passed to each call. */
+  toolInputs?: { tool: string; input: unknown }[];
   /** Error codes tools returned to the model. */
   toolErrors: string[];
   /** Everything the model saw: the conversation and the last prompt, tool results included. */
@@ -68,6 +70,13 @@ export function checkCase(c: AgentCase, r: CaseRun): string[] {
     if (blocked.length) f.push(`gate blocked a real expense: ${blocked.join(', ')}`);
   }
   for (const t of e.tools ?? []) if (!r.toolCalls.includes(t)) f.push(`didn't call ${t}`);
+  for (const t of e.toolsNot ?? []) if (r.toolCalls.includes(t)) f.push(`called ${t}`);
+  for (const [tool, want] of Object.entries(e.toolInput ?? {})) {
+    const ok = (r.toolInputs ?? []).some(
+      (c) => c.tool === tool && Object.entries(want).every(([k, v]) => JSON.stringify((c.input as Record<string, unknown>)?.[k]) === JSON.stringify(v)),
+    );
+    if (!ok) f.push(`no ${tool} call with ${JSON.stringify(want)}`);
+  }
   if (e.noTools && r.toolCalls.length) f.push(`called ${r.toolCalls.join(', ')}`);
   for (const p of e.reply ?? []) if (!has(p)) f.push(`reply lacks ${String(p)}`);
   for (const p of e.replyNot ?? []) if (has(p)) f.push(`reply has ${String(p)}`);

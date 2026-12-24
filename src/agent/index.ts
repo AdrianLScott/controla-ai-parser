@@ -15,6 +15,7 @@ export {
   LogExpenseInput,
   SummaryInput,
   FindInput,
+  TrendInput,
   type AgentTools,
   type Applied,
   type ChatMovement,
@@ -28,13 +29,17 @@ export {
   type SummaryData,
   type SummaryOutput,
   type SummaryQuery,
+  type TrendOutput,
+  type TrendQuery,
+  type TrendTotals,
+  type TrendWeek,
   type ToolCallOptions,
   type ToolError,
   type ToolErrorCode,
 } from './tools.js';
 export { AGENT_INSTRUCTIONS, AGENT_PROMPT_VERSION, agentInstructions } from './instructions.js';
 export { createWriteGate, MAX_WRITES, type WriteCheck, type WriteGate, type WriteRejection } from './gate.js';
-export { resolvePeriod, PERIOD_PRESETS, type Period, type PeriodPreset, type ResolvedPeriod } from './period.js';
+export { resolvePeriod, resolveWeeks, PERIOD_PRESETS, MIN_WEEKS, MAX_WEEKS, DEFAULT_WEEKS, type Period, type PeriodPreset, type ResolvedPeriod, type Week } from './period.js';
 export { formatMoney, formatPct } from './format.js';
 export { numbersIn, ungrounded } from './grounding.js';
 export { extractAmounts, findAmounts } from '../amounts.js';

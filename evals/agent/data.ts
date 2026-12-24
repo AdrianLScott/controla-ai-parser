@@ -102,6 +102,12 @@ export function fakeStorage() {
         dropped_categories: [...prevByCat].filter(([category]) => !byCat.has(category)).map(([category, previous_total]) => ({ category, previous_total })),
       };
     },
+    async getTrend(q) {
+      return q.weeks.map(({ from, to }) => {
+        const rows = DATASET.filter((x) => inRange(x, from, to) && matches(x, q));
+        return { from, to, total: rows.reduce((s, x) => s + x.amount, 0), count: rows.length };
+      });
+    },
     async findMovements(q: FindQuery) {
       const s = q.search?.toLowerCase();
       return DATASET.filter((x) => inRange(x, q.period.from, q.period.to) && matches(x, q) && (!s || x.description.toLowerCase().includes(s)))

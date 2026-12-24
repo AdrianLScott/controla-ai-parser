@@ -1,7 +1,7 @@
 import { isIsoDate } from '../dates.js';
 
 /** Bumped on every change to the chat instructions or tool descriptions; tracked apart from the parser's `PROMPT_VERSION`. */
-export const AGENT_PROMPT_VERSION = 10;
+export const AGENT_PROMPT_VERSION = 11;
 
 /**
  * The static part comes first and never changes between requests, so OpenAI's prefix caching applies; the request's

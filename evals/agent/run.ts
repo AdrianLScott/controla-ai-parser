@@ -112,6 +112,7 @@ for (const c of cases) {
       finishReason: result.finishReason,
       logged: storage.logged,
       toolCalls,
+      toolInputs,
       toolErrors,
       seen: [...c.messages, prompts[prompts.length - 1] ?? ''].join('\n'),
       canary,
