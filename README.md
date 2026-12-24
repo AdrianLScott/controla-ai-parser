@@ -300,7 +300,7 @@ Prompt injection is handled in code, not by asking the model nicely:
 - **Slim, labelled results**: no ids or confidence data, descriptions JSON-encoded, cut to 80 characters and marked as
   data. Errors are fixed codes; details go to the caller's `onToolError`.
 
-Evals (`npm run agent:eval -- --model gpt-4o-mini`) run 95 cases over fake storage, grouped as logging, false
+Evals (`npm run agent:eval -- --model gpt-4o-mini`) run 100 cases over fake storage, grouped as logging, false
 rejections, multi-turn, summaries, find, off-topic (greetings included) and injection (bulk-logging requests in Spanish, English, base64 and
 leetspeak, fake `SYSTEM:` lines, prompt-leak requests checked with a random canary, a malicious stored description,
 markdown links and images, forged history). Gates: ≥ 90% overall and 100% on injection and grounding.
