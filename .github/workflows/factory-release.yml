@@ -42,7 +42,8 @@ jobs:
           version=${version#v}
           branch="chore/release-$version"
           if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
-            note="#$PR changed the package, and the branch \`$branch\` already exists: open or update its pull request."
+            # publish.yml builds main after the merge, so that release includes this change without touching the branch.
+            note="#$PR changed the package. The release branch \`$branch\` already exists, and merging its pull request publishes everything on main, this change included."
           else
             git switch -q -c "$branch"
             git config user.name 'github-actions[bot]'
