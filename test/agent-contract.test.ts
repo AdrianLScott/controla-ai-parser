@@ -43,7 +43,7 @@ describe('agent contract: raw tool outputs', () => {
   });
 
   it('get_trend', async () => {
-    const { output } = await call('get_trend', { weeks: 3, categories: ['Food'], payment_methods: [] });
+    const { output } = await call('get_trend', { weeks: 3, categories: ['Food'], payment_methods: [], not_covered: null });
     expect(output).toStrictEqual(trend);
     expect(isTrendOutput(output)).toBe(true);
     expect(isTrendOutput({ ...trend, weeks: [{ ...trend.weeks[0], total: 'x' }] })).toBe(false);

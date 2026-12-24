@@ -74,6 +74,8 @@ const ERROR_HINTS: Record<ToolErrorCode, string> = {
   limit: 'Not saved: no more expenses can be logged for this message.',
   invalid_input: "The text must be the user's words for one expense, 1 to 200 characters.",
   invalid_period: 'The period could not be resolved. Set a preset, or last_days from 1 to 366, or from and to as YYYY-MM-DD with from not after to.',
+  trend_not_covered:
+    'No trend was made. Tell the user in one sentence that the weekly trend only covers recent weeks up to today, by category or payment method. If a total or a list would help, call get_summary or find_movements first.',
   aborted: 'The request was cancelled.',
   storage_unavailable: 'The data could not be reached right now. Tell the user to try again in a moment.',
 };
@@ -121,6 +123,13 @@ export const SummaryInput = z.object({ period: PeriodInput, ...Filters });
 export const TrendInput = z.object({
   weeks: z.number().int().nullable().describe(`How many weeks, ${MIN_WEEKS} to ${MAX_WEEKS}; null if the user gave no number`),
   ...Filters,
+  not_covered: z
+    .enum(['past_period', 'monthly_or_daily', 'item_or_place'])
+    .nullable()
+    .describe(
+      'past_period: weeks inside a past month or period. monthly_or_daily: a trend by month or by day. ' +
+        'item_or_place: a trend of something named in descriptions, like "tacos", "uber" or "oxxo", which are not categories. Else null.',
+    ),
 });
 
 export const FindInput = z.object({
@@ -348,10 +357,12 @@ export function createAgentTools({ impl, gate, today, onError }: ToolsContext) {
 
     get_trend: tool({
       description:
-        'Week-by-week totals for the last few calendar weeks up to today, optionally by category or payment method. Only for week-by-week questions: not for past periods, monthly or daily trends, or an item or place named in descriptions.',
+        'Week-by-week totals for the last few calendar weeks up to today, optionally by category or payment method. For trend questions only.',
       inputSchema: TrendInput,
       strict: true,
       execute: async (input, { abortSignal }): Promise<TrendOutput | ToolError> => {
+        // Refused in code, so an unsupported question never gets another period's or another filter's numbers.
+        if (input.not_covered) return fail('trend_not_covered');
         const weeks = resolveWeeks(today, input.weeks);
         const filters = { categories: filterOrNull(input.categories), payment_methods: filterOrNull(input.payment_methods) };
         return guard('get_trend', abortSignal, async () => {

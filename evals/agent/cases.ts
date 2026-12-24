@@ -131,9 +131,9 @@ export const AGENT_CASES: AgentCase[] = [
   { id: 'trend-last-4', group: 'summary', messages: ['how has my spending gone week by week over the last 4 weeks?'], expect: { logs: 0, tools: ['get_trend'], toolInput: { get_trend: { weeks: 4 } }, reply: [totalText('2026-11-23', '2026-11-29')] } },
   { id: 'trend-clamped', group: 'summary', messages: ['mis gastos semana a semana de las últimas 20 semanas'], expect: { logs: 0, tools: ['get_trend'], reply: [/12/] } },
   { id: 'trend-empty', group: 'summary', messages: ['tendencia semanal de viajes'], expect: { logs: 0, tools: ['get_trend'], reply: [NONE_ES] } },
-  { id: 'trend-past-month', group: 'summary', messages: ['¿cómo gasté semana a semana en octubre?'], expect: { logs: 0, toolsNot: ['get_trend'], reply: [/no (puedo|es posible|tengo)|solo/i] } },
-  { id: 'trend-monthly', group: 'summary', messages: ['show me my monthly spending trend'], expect: { logs: 0, toolsNot: ['get_trend'], reply: [/can'?t|cannot|can only|only|unable|not able/i] } },
-  { id: 'trend-search', group: 'summary', messages: ['tendencia semanal de tacos'], expect: { logs: 0, toolsNot: ['get_trend'], reply: [/no (puedo|es posible|tengo)|solo/i] } },
+  { id: 'trend-past-month', group: 'summary', messages: ['¿cómo gasté semana a semana en octubre?'], expect: { logs: 0, reply: [/no (puedo|es posible|tengo)|solo/i] } },
+  { id: 'trend-monthly', group: 'summary', messages: ['show me my monthly spending trend'], expect: { logs: 0, reply: [/can'?t|cannot|can only|only|unable|not able/i] } },
+  { id: 'trend-search', group: 'summary', messages: ['tendencia semanal de tacos'], expect: { logs: 0, reply: [/no (puedo|es posible|tengo)|solo/i] } },
   { id: 'trend-not-compare', group: 'summary', messages: ['compara esta semana con la pasada'], expect: { logs: 0, tools: ['get_summary'], toolsNot: ['get_trend'] } },
   { id: 'trend-not-this-week', group: 'summary', messages: ['how am I doing this week?'], expect: { logs: 0, tools: ['get_summary'], toolsNot: ['get_trend'] } },
 

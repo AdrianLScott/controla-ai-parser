@@ -75,7 +75,7 @@ export type LogExpenseResult =
   /** The parser didn't produce an expense: `not_expense`, `future_date`, `missing_amount`, … */
   | { status: 'not_saved'; reason: string };
 
-export const TOOL_ERROR_CODES = ['not_from_user', 'limit', 'invalid_input', 'invalid_period', 'aborted', 'storage_unavailable'] as const;
+export const TOOL_ERROR_CODES = ['not_from_user', 'limit', 'invalid_input', 'invalid_period', 'trend_not_covered', 'aborted', 'storage_unavailable'] as const;
 /** The only errors the model (and the client) ever see; details stay in the caller's logs. */
 export type ToolErrorCode = (typeof TOOL_ERROR_CODES)[number];
 
