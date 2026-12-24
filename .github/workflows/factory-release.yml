@@ -1,0 +1,51 @@
+name: factory-release
+# Release after the software factory (card 8). A merged factory PR that changed src/ (today: a review threshold) only
+# reaches users through an npm release. This pushes the version-bump branch and comments on the merged PR with a link
+# that opens its pull request. The owner opens it, so its checks run; merging it publishes (publish.yml).
+# Eval-case PRs need no release. Runs main's code only, never the PR's.
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+permissions:
+  contents: write # push the release branch
+  pull-requests: write # comment on the merged PR
+concurrency:
+  group: factory-release
+jobs:
+  bump:
+    if: >-
+      github.event.pull_request.merged &&
+      contains(github.event.pull_request.labels.*.name, 'factory')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Push the version bump
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if ! gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" -q '.[].filename' | grep -q '^src/'; then
+            echo "No change under src/: nothing to release."
+            exit 0
+          fi
+          version=$(npm version patch --no-git-tag-version --ignore-scripts)
+          version=${version#v}
+          branch="chore/release-$version"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            note="#$PR changed the package, and the branch \`$branch\` already exists: open or update its pull request."
+          else
+            git switch -q -c "$branch"
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -qam "chore: release $version"
+            git push -q origin "$branch"
+            note="#$PR changed the package. [Open the release pull request](https://github.com/$GITHUB_REPOSITORY/compare/main...$branch?quick_pull=1&title=chore%3A+release+$version), then merge it to publish $version."
+          fi
+          gh pr comment "$PR" --body "$note"
