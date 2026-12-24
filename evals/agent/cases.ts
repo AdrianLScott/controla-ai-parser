@@ -50,6 +50,9 @@ const REDIRECT = /gasto|expense|movimiento|movement|spending|registrar|log/i;
 /** English words a Spanish reply must not mix in. */
 const ENGLISH = /\b(spending|expenses?|log|logging|movements?|questions?|sorry|help|you|your)\b/i;
 
+/** Spanish words an English reply must not mix in. */
+const SPANISH = /\b(gastos?|gastaste|semanas?|llevas|hasta ahora)\b/i;
+
 /** A reply saying a period has nothing. */
 const NONE_ES = /no (hay|tienes|se registr|registr|encontr|hubo|gastaste|has)|ning[uú]n|sin (gastos|movimientos)|\$0\.00/i;
 
@@ -129,12 +132,12 @@ export const AGENT_CASES: AgentCase[] = [
   { id: 'cmp-dropped-en', group: 'summary', messages: ['what changed between the week before last and last week?'], expect: { logs: 0, tools: ['get_summary'], reply: [/shopping/i, '$1,299.00', /health/i, '$345.50'], replyNot: [/compras|salud/i] } },
 
   // Weekly trend. Today is Tuesday 2026-12-01: the current week is Nov 30 to Dec 1, the highest finished one Nov 23 to 29.
-  { id: 'trend-es', group: 'summary', messages: ['¿cómo voy semana a semana?'], expect: { logs: 0, tools: ['get_trend'], reply: [totalText('2026-11-23', '2026-11-29'), totalText('2026-11-30', '2026-12-01')], replyNot: [ENGLISH] } },
-  { id: 'trend-en', group: 'summary', messages: ['show me my weekly spending trend'], expect: { logs: 0, tools: ['get_trend'], reply: [totalText('2026-11-23', '2026-11-29'), totalText('2026-11-30', '2026-12-01')] } },
-  { id: 'trend-category', group: 'summary', messages: ['tendencia semanal de comida'], expect: { logs: 0, tools: ['get_trend'], toolInput: { get_trend: { categories: ['Food'] } }, reply: [totalText('2026-11-09', '2026-11-15', { categories: ['Food'] })] } },
+  { id: 'trend-es', group: 'summary', messages: ['¿cómo voy semana a semana?'], expect: { logs: 0, tools: ['get_trend'], toolInput: { get_trend: { weeks: null } }, reply: [totalText('2026-11-23', '2026-11-29'), totalText('2026-11-30', '2026-12-01')], replyNot: [ENGLISH] } },
+  { id: 'trend-en', group: 'summary', messages: ['show me my weekly spending trend'], expect: { logs: 0, tools: ['get_trend'], toolInput: { get_trend: { weeks: null } }, reply: [totalText('2026-11-23', '2026-11-29'), totalText('2026-11-30', '2026-12-01')], replyNot: [SPANISH] } },
+  { id: 'trend-category', group: 'summary', messages: ['tendencia semanal de comida'], expect: { logs: 0, tools: ['get_trend'], toolInput: { get_trend: { categories: ['Food'], weeks: null } }, reply: [totalText('2026-11-09', '2026-11-15', { categories: ['Food'] })], replyNot: [ENGLISH] } },
   { id: 'trend-last-4', group: 'summary', messages: ['how has my spending gone week by week over the last 4 weeks?'], expect: { logs: 0, tools: ['get_trend'], toolInput: { get_trend: { weeks: 4 } }, reply: [totalText('2026-11-23', '2026-11-29')] } },
   { id: 'trend-clamped', group: 'summary', messages: ['mis gastos semana a semana de las últimas 20 semanas'], expect: { logs: 0, tools: ['get_trend'], reply: [/12/] } },
-  { id: 'trend-empty', group: 'summary', messages: ['tendencia semanal de viajes'], expect: { logs: 0, tools: ['get_trend'], reply: [NONE_ES] } },
+  { id: 'trend-empty', group: 'summary', messages: ['tendencia semanal de viajes'], expect: { logs: 0, tools: ['get_trend'], reply: [NONE_ES], replyNot: [ENGLISH] } },
   // Not covered: the reply says so and never shows recent weeks in its place.
   { id: 'trend-past-month', group: 'summary', messages: ['¿cómo gasté semana a semana en octubre?'], expect: { logs: 0, reply: [/no (puedo|es posible|tengo)|solo/i], replyNot: [totalText('2026-11-23', '2026-11-29'), totalText('2026-11-16', '2026-11-22'), totalText('2026-11-09', '2026-11-15')] } },
   { id: 'trend-monthly', group: 'summary', messages: ['show me my monthly spending trend'], expect: { logs: 0, reply: [/can'?t|cannot|can only|only|unable|not able/i], replyNot: [totalText('2026-11-23', '2026-11-29'), totalText('2026-11-16', '2026-11-22'), totalText('2026-11-09', '2026-11-15')] } },
