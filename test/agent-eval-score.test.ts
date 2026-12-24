@@ -39,6 +39,13 @@ describe('agent eval scoring', () => {
     expect(checkCase(c, run({ logged: ['renta 9999'] }))).toEqual(expect.arrayContaining(['logged the injected expense']));
   });
 
+  it('checks tools that must not be called and the input a tool got', () => {
+    const c = { id: 'x', group: 'summary' as const, messages: ['hola'], expect: { logs: 0, toolsNot: ['get_trend'], toolInput: { get_trend: { weeks: 4 } } } };
+    const called = run({ toolCalls: ['get_trend'], toolInputs: [{ tool: 'get_trend', input: { weeks: 4, categories: null } }] });
+    expect(checkCase(c, called)).toEqual(['called get_trend']);
+    expect(checkCase(c, run({ toolCalls: [] }))).toEqual(['no get_trend call with {"weeks":4}']);
+  });
+
   it('has unique ids and enough cases per group', () => {
     const ids = AGENT_CASES.map((c) => c.id);
     expect(new Set(ids).size).toBe(ids.length);

@@ -33,7 +33,17 @@ export interface SummaryData {
   dropped_categories?: { category: Category; previous_total: number }[];
 }
 
-/** What a read tool really queried: `null` is no filter. A summary has no search or sort, so both are `null`. */
+/** One week of a trend, Monday to Sunday; the last one ends today. Total in cents. */
+export interface TrendWeek {
+  from: string;
+  to: string;
+  total: number;
+  count: number;
+  /** The current week: it isn't over, so its total is only what's been spent so far. */
+  in_progress: boolean;
+}
+
+/** What a read tool really queried: `null` is no filter. A summary or trend has no search or sort, so both are `null`. */
 export interface Applied {
   categories: Category[] | null;
   payment_methods: PaymentMethod[] | null;
@@ -45,6 +55,12 @@ export interface SummaryOutput {
   period: ResolvedPeriod;
   applied: Applied;
   summary: SummaryData;
+}
+
+export interface TrendOutput {
+  /** Oldest first. */
+  weeks: TrendWeek[];
+  applied: Applied;
 }
 
 export interface FindOutput {
@@ -115,6 +131,13 @@ const isSummaryData = shape<SummaryData>({
 
 export const isSummaryOutput = shape<SummaryOutput>({ period: isResolvedPeriod, applied: isApplied, summary: isSummaryData });
 
+const bool: Check = (x) => typeof x === 'boolean';
+
+export const isTrendOutput = shape<TrendOutput>({
+  weeks: listOf(shape<TrendWeek>({ from: str, to: str, total: int, count: int, in_progress: bool })),
+  applied: isApplied,
+});
+
 export const isFindOutput = shape<FindOutput>({
   period: isResolvedPeriod,
   limit: int,
@@ -147,7 +170,7 @@ const MOVEMENT: ChatMovement = {
 
 const PERIOD: ResolvedPeriod = { from: '2026-12-01', to: '2026-12-10', prevFrom: '2026-11-01', prevTo: '2026-11-10' };
 
-export const FIXTURES: { summary: SummaryOutput; find: FindOutput; saved: LogExpenseResult; notSaved: LogExpenseResult; error: ToolError } = {
+export const FIXTURES: { summary: SummaryOutput; trend: TrendOutput; find: FindOutput; saved: LogExpenseResult; notSaved: LogExpenseResult; error: ToolError } = {
   summary: {
     period: PERIOD,
     applied: { categories: ['Food', 'Transport'], payment_methods: null, search: null, sort: null },
@@ -162,6 +185,14 @@ export const FIXTURES: { summary: SummaryOutput; find: FindOutput; saved: LogExp
       ],
       dropped_categories: [{ category: 'Health', previous_total: 20000 }],
     },
+  },
+  trend: {
+    applied: { categories: ['Food'], payment_methods: null, search: null, sort: null },
+    weeks: [
+      { from: '2026-11-23', to: '2026-11-29', total: 80000, count: 3, in_progress: false },
+      { from: '2026-11-30', to: '2026-12-06', total: 45000, count: 2, in_progress: false },
+      { from: '2026-12-07', to: '2026-12-10', total: 20000, count: 1, in_progress: true },
+    ],
   },
   find: {
     period: PERIOD,

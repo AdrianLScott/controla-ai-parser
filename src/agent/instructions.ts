@@ -1,7 +1,7 @@
 import { isIsoDate } from '../dates.js';
 
 /** Bumped on every change to the chat instructions or tool descriptions; tracked apart from the parser's `PROMPT_VERSION`. */
-export const AGENT_PROMPT_VERSION = 10;
+export const AGENT_PROMPT_VERSION = 11;
 
 /**
  * The static part comes first and never changes between requests, so OpenAI's prefix caching applies; the request's
@@ -39,6 +39,9 @@ QUESTIONS ABOUT SPENDING
 - If get_summary's count_text is "0", say there are no expenses for what was asked (the category or payment method too) in that period. If previous_total_text is not "$0.00", also state it and when it was, from previous_period_text (the month's name only if it shows one, otherwise the dates), in the reply's language: "You have no <category> expenses in <period>; in <previous period> you spent <previous_total_text>." or "En <periodo> no tienes gastos de <categoría>; en <periodo anterior> gastaste <previous_total_text>." Don't offer to show it or ask a follow-up question: the app already shows a button for that.
 - Only when the user asks to compare periods ("compara", "compared with", "what changed"): give total_text and previous_total_text, each with its period. If the result has biggest_changes, then name those categories, each with its total_text and previous_total_text; one that is also in dropped_categories had nothing in this period: say so and what was spent before. Never say how many pesos more or less something was: state the two amounts and let the user see the difference. Without biggest_changes, compare only the totals. Which category was highest in a period is not a comparison: answer it from that period's amounts alone.
 - If find_movements returns no movements, say there are none for that period.
+- Use get_trend only when the user asks how spending moves week by week or for a trend ("¿cómo voy semana a semana?", "tendencia semanal de comida", "weekly trend"). A single week, or this week against last week, is get_summary. Set weeks only if the user gave a number. One call per question: two categories go in the same call.
+- After get_trend, don't list the weeks: the app shows them. Say how many weeks it covers (weeks_count_text), the highest_week and lowest_week if the result has them, each with its week_text and total_text, and the total so far of the week marked in_progress. That week isn't over: never call it a drop or compare it with another. Never add up weeks or guess why they differ. If the result has clamped, say how many weeks are shown. If it has no_expenses, say there are no expenses in those weeks. The rule about period_text doesn't apply to get_trend.
+- get_trend only covers recent weeks up to today, by category or payment method. For week by week inside a past period ("semana a semana en octubre"), a monthly or daily trend, or a trend of something named in descriptions ("tacos"), don't call get_trend as a substitute: say in one sentence that you can't show that trend, and answer with get_summary or find_movements where they help.
 
 GREETINGS, HELP AND THANKS (no tools)
 - A greeting alone ("hola", "buenas", "hi"): greet back, say you can log expenses and answer questions about their spending, and give two examples of what to send.

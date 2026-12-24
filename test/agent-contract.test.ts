@@ -1,9 +1,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createAgentTools, createWriteGate, type ControlaTools } from '../src/agent/index.js';
-import { FIXTURES, isFindOutput, isLogExpenseResult, isSummaryOutput, isToolError } from '../src/agent/contract.js';
+import { FIXTURES, isFindOutput, isLogExpenseResult, isSummaryOutput, isToolError, isTrendOutput } from '../src/agent/contract.js';
 
-const { summary, find, saved } = FIXTURES;
+const { summary, trend, find, saved } = FIXTURES;
 const movement = find.movements[0]!;
 const PERIOD = { preset: 'this_month', month: null, last_days: null, from: null, to: null };
 const SUMMARY_IN = { period: PERIOD, categories: ['Food', 'Transport'], payment_methods: [] };
@@ -19,6 +19,7 @@ const impl: ControlaTools = {
   saveExpense: async () => movement,
   getSummary: async () => summary.summary,
   findMovements: async () => [movement],
+  getTrend: async ({ weeks }) => weeks.map((w) => trend.weeks.find((x) => x.from === w.from) ?? { ...w, total: 0, count: 0 }),
 };
 
 const tools = (said = '') => createAgentTools({ impl, gate: createWriteGate(said), today: '2026-12-10' });
@@ -39,6 +40,13 @@ describe('agent contract: raw tool outputs', () => {
     const { output } = await call('get_summary', SUMMARY_IN);
     expect(output).toStrictEqual(summary);
     expect(isSummaryOutput(output)).toBe(true);
+  });
+
+  it('get_trend', async () => {
+    const { output } = await call('get_trend', { weeks: 3, categories: ['Food'], payment_methods: [] });
+    expect(output).toStrictEqual(trend);
+    expect(isTrendOutput(output)).toBe(true);
+    expect(isTrendOutput({ ...trend, weeks: [{ ...trend.weeks[0], total: 'x' }] })).toBe(false);
   });
 
   it('find_movements', async () => {

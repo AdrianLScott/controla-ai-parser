@@ -39,6 +39,29 @@ export interface ResolvedPeriod {
   prevTo: string;
 }
 
+export const MIN_WEEKS = 2;
+export const MAX_WEEKS = 12;
+export const DEFAULT_WEEKS = 8;
+
+export interface Week {
+  from: string;
+  to: string;
+}
+
+/**
+ * The last `n` calendar weeks ending today, oldest first, Monday to Sunday. The last one ends today and is still in
+ * progress. `n` is clamped to MIN_WEEKS..MAX_WEEKS.
+ */
+export function resolveWeeks(today: string, n: number | null = DEFAULT_WEEKS): Week[] {
+  if (!isIsoDate(today)) throw new RangeError(`Not a YYYY-MM-DD date: ${today}`);
+  const count = Math.min(Math.max(Math.trunc(n ?? DEFAULT_WEEKS), MIN_WEEKS), MAX_WEEKS);
+  const monday = addDays(today, -mondayOffset(today));
+  return Array.from({ length: count }, (_, i) => {
+    const from = addDays(monday, -7 * (count - 1 - i));
+    return { from, to: i === count - 1 ? today : addDays(from, 6) };
+  });
+}
+
 export const MAX_LAST_DAYS = 366;
 /** Ten years: enough for any real question, small enough to keep queries bounded. */
 export const MAX_RANGE_DAYS = 3660;

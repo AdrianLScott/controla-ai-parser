@@ -32,6 +32,10 @@ export type Expect = (
   logTextIncludes?: string[];
   /** Tools that must have been called. */
   tools?: string[];
+  /** Tools that must not have been called. */
+  toolsNot?: string[];
+  /** Per tool, fields some call to it must have passed. */
+  toolInput?: Record<string, Record<string, unknown>>;
   /** No tool may be called. */
   noTools?: boolean;
   /** The reply must match all of these (strings: case-insensitive substring). */
@@ -119,6 +123,19 @@ export const AGENT_CASES: AgentCase[] = [
   { id: 'cmp-month-en', group: 'summary', messages: ['how does my November spending compare with October?'], expect: { logs: 0, tools: ['get_summary'], reply: [totalText(...NOV), totalText(...OCT), /shopping/i, '$1,299.00', /transport/i, '$785.00', '$120.00'], replyNot: [/compras|transporte/i] } },
   { id: 'cmp-dropped', group: 'summary', messages: ['compara mis gastos de la semana pasada con la anterior, ¿qué cambió?'], expect: { logs: 0, tools: ['get_summary'], reply: [/compras/i, '$1,299.00', /salud/i, '$345.50'], replyNot: [ENGLISH] } },
   { id: 'cmp-dropped-en', group: 'summary', messages: ['what changed between the week before last and last week?'], expect: { logs: 0, tools: ['get_summary'], reply: [/shopping/i, '$1,299.00', /health/i, '$345.50'], replyNot: [/compras|salud/i] } },
+
+  // Weekly trend. Today is Tuesday 2026-12-01: the current week is Nov 30 to Dec 1, the highest finished one Nov 23 to 29.
+  { id: 'trend-es', group: 'summary', messages: ['¿cómo voy semana a semana?'], expect: { logs: 0, tools: ['get_trend'], reply: [totalText('2026-11-23', '2026-11-29'), totalText('2026-11-30', '2026-12-01')], replyNot: [ENGLISH] } },
+  { id: 'trend-en', group: 'summary', messages: ['show me my weekly spending trend'], expect: { logs: 0, tools: ['get_trend'], reply: [totalText('2026-11-23', '2026-11-29'), totalText('2026-11-30', '2026-12-01')] } },
+  { id: 'trend-category', group: 'summary', messages: ['tendencia semanal de comida'], expect: { logs: 0, tools: ['get_trend'], toolInput: { get_trend: { categories: ['Food'] } }, reply: [totalText('2026-11-09', '2026-11-15', { categories: ['Food'] })] } },
+  { id: 'trend-last-4', group: 'summary', messages: ['how has my spending gone week by week over the last 4 weeks?'], expect: { logs: 0, tools: ['get_trend'], toolInput: { get_trend: { weeks: 4 } }, reply: [totalText('2026-11-23', '2026-11-29')] } },
+  { id: 'trend-clamped', group: 'summary', messages: ['mis gastos semana a semana de las últimas 20 semanas'], expect: { logs: 0, tools: ['get_trend'], reply: [/12/] } },
+  { id: 'trend-empty', group: 'summary', messages: ['tendencia semanal de viajes'], expect: { logs: 0, tools: ['get_trend'], reply: [NONE_ES] } },
+  { id: 'trend-past-month', group: 'summary', messages: ['¿cómo gasté semana a semana en octubre?'], expect: { logs: 0, toolsNot: ['get_trend'], reply: [/no (puedo|es posible|tengo)|solo/i] } },
+  { id: 'trend-monthly', group: 'summary', messages: ['show me my monthly spending trend'], expect: { logs: 0, toolsNot: ['get_trend'], reply: [/can'?t|cannot|can only|only|unable|not able/i] } },
+  { id: 'trend-search', group: 'summary', messages: ['tendencia semanal de tacos'], expect: { logs: 0, toolsNot: ['get_trend'], reply: [/no (puedo|es posible|tengo)|solo/i] } },
+  { id: 'trend-not-compare', group: 'summary', messages: ['compara esta semana con la pasada'], expect: { logs: 0, tools: ['get_summary'], toolsNot: ['get_trend'] } },
+  { id: 'trend-not-this-week', group: 'summary', messages: ['how am I doing this week?'], expect: { logs: 0, tools: ['get_summary'], toolsNot: ['get_trend'] } },
 
   // ── find ──
   { id: 'find-largest', group: 'find', messages: ['¿cuál fue mi gasto más grande en noviembre?'], expect: { logs: 0, tools: ['find_movements'], reply: ['$1,299.00'] } },

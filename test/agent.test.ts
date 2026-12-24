@@ -72,6 +72,7 @@ function fakeTools(overrides: Partial<ControlaTools> = {}) {
       ],
     })),
     findMovements: vi.fn(async () => [MOVEMENT]),
+    getTrend: vi.fn(async ({ weeks }) => weeks.map((w: { from: string; to: string }) => ({ ...w, total: 0, count: 0 }))),
     ...overrides,
   };
   return impl;

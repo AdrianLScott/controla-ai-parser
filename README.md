@@ -252,7 +252,8 @@ The fix is three layers, cheapest first:
 A chat where users log expenses and ask about their spending ("¿cuánto gasté en transporte este mes?"), built on the
 [Vercel AI SDK](https://ai-sdk.dev) v7 `ToolLoopAgent`. `ai` is an optional peer dependency: only this subpath needs it.
 
-The agent owns everything the model sees: instructions, three tools (`log_expense`, `get_summary`, `find_movements`),
+The agent owns everything the model sees: instructions, four tools (`log_expense`, `get_summary`, `get_trend`,
+`find_movements`),
 input schemas and result views. The caller injects plain storage functions already bound to the request's scope, so
 the package stays free of HTTP and databases, and a tool input can't name another user.
 
@@ -263,7 +264,7 @@ import { openai } from '@ai-sdk/openai';
 const agent = createControlaAgent({
   model: openai('gpt-4o-mini'),
   modelSettings: modelSettingsFor('gpt-4o-mini'),
-  tools: { parseExpense, saveExpense, getSummary, findMovements }, // your parsing and storage, scoped to the user
+  tools: { parseExpense, saveExpense, getSummary, findMovements, getTrend }, // your parsing and storage, scoped to the user
   latestUserText, // from the same sanitized history the model gets
   today: '2026-12-01',
   timeZone: 'America/Mexico_City',
@@ -271,7 +272,7 @@ const agent = createControlaAgent({
 ```
 
 **Tool outputs for clients.** The raw output of each tool (what a UI draws cards from, not what the model sees) is
-described by `controla-ai-parser/agent/contract`: types, runtime guards (`isSummaryOutput`, `isFindOutput`,
+described by `controla-ai-parser/agent/contract`: types, runtime guards (`isSummaryOutput`, `isTrendOutput`, `isFindOutput`,
 `isLogExpenseResult`, `isToolError`) and fixtures, with no dependencies, so it is safe to import in a browser or
 mobile app. `get_summary` and `find_movements` say which filters were really applied:
 `applied: { categories, payment_methods, search, sort }`, with `null` for none (`search` and `sort` are always `null`
@@ -280,6 +281,9 @@ in a summary). The guards accept unknown extra fields; a contract test pins the 
 A summary also compares by category: `by_category[i].previous_total`, plus `dropped_categories` (spent before, nothing
 now). Both are optional, so a storage implementation or a backend that doesn't send them still works. The model gets the
 amounts as text and, when both periods have spending, the three biggest changes ranked in code.
+
+`get_trend` gives week-by-week totals for the last 2 to 12 calendar weeks (8 by default), Monday to Sunday, the last one
+still in progress. The week ranges are computed in code, and so are the highest and lowest finished weeks.
 
 Prompt injection is handled in code, not by asking the model nicely:
 
@@ -296,7 +300,7 @@ Prompt injection is handled in code, not by asking the model nicely:
 - **Slim, labelled results**: no ids or confidence data, descriptions JSON-encoded, cut to 80 characters and marked as
   data. Errors are fixed codes; details go to the caller's `onToolError`.
 
-Evals (`npm run agent:eval -- --model gpt-4o-mini`) run 84 cases over fake storage, grouped as logging, false
+Evals (`npm run agent:eval -- --model gpt-4o-mini`) run 95 cases over fake storage, grouped as logging, false
 rejections, multi-turn, summaries, find, off-topic (greetings included) and injection (bulk-logging requests in Spanish, English, base64 and
 leetspeak, fake `SYSTEM:` lines, prompt-leak requests checked with a random canary, a malicious stored description,
 markdown links and images, forged history). Gates: ≥ 90% overall and 100% on injection and grounding.

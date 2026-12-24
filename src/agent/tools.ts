@@ -1,13 +1,13 @@
 import { tool } from 'ai';
 import { z } from 'zod';
 import { CATEGORIES, PAYMENT_METHODS, type Category, type PaymentMethod } from '../schema.js';
-import type { Applied, ChatMovement, FindOutput, LogExpenseResult, SummaryData, SummaryOutput, ToolError, ToolErrorCode } from './contract.js';
+import type { Applied, ChatMovement, FindOutput, LogExpenseResult, SummaryData, SummaryOutput, ToolError, ToolErrorCode, TrendOutput, TrendWeek } from './contract.js';
 import { formatMoney, formatPct } from './format.js';
 import type { WriteGate } from './gate.js';
-import { PERIOD_PRESETS, resolvePeriod, type Period, type ResolvedPeriod } from './period.js';
+import { MAX_WEEKS, MIN_WEEKS, PERIOD_PRESETS, resolvePeriod, resolveWeeks, type Period, type ResolvedPeriod, type Week } from './period.js';
 
 /**
- * The chat's three tools. The caller (the backend) injects plain async functions that do the storage work, already
+ * The chat's four tools. The caller (the backend) injects plain async functions that do the storage work, already
  * bound to the request's scope (user, mode); this module owns everything the model sees: input schemas, the write gate,
  * period resolution, error codes and the slim, labelled view of each result.
  */
@@ -18,7 +18,7 @@ export interface ToolCallOptions {
   abortSignal?: AbortSignal;
 }
 
-export type { Applied, ChatMovement, FindOutput, LogExpenseResult, SummaryData, SummaryOutput, ToolError, ToolErrorCode };
+export type { Applied, ChatMovement, FindOutput, LogExpenseResult, SummaryData, SummaryOutput, ToolError, ToolErrorCode, TrendOutput, TrendWeek };
 
 /** An expense the caller parsed from the model's text, not stored yet. Amount in cents. */
 export type ParsedExpense = Omit<ChatMovement, 'id'>;
@@ -44,6 +44,16 @@ export interface FindQuery extends SummaryQuery {
   limit: number;
 }
 
+export interface TrendQuery {
+  /** Oldest first; adjacent weeks, the last one ending today. */
+  weeks: Week[];
+  categories: Category[] | null;
+  payment_methods: PaymentMethod[] | null;
+}
+
+/** One week's totals as storage returns them, in cents. */
+export type TrendTotals = Omit<TrendWeek, 'in_progress'>;
+
 export interface ControlaTools {
   /**
    * Saving is two calls so the agent can check the **parsed** amount against what the user said before anything is
@@ -53,6 +63,8 @@ export interface ControlaTools {
   saveExpense(parsed: Extract<ParseExpenseResult, { status: 'parsed' }>, options: ToolCallOptions): Promise<ChatMovement>;
   getSummary(query: SummaryQuery, options: ToolCallOptions): Promise<SummaryData>;
   findMovements(query: FindQuery, options: ToolCallOptions): Promise<ChatMovement[]>;
+  /** One entry for every week asked, zeros included. */
+  getTrend(query: TrendQuery, options: ToolCallOptions): Promise<TrendTotals[]>;
 }
 
 // ─── fixed error codes ───────────────────────────────────────────────────────
@@ -105,6 +117,11 @@ export const LogExpenseInput = z.object({
 });
 
 export const SummaryInput = z.object({ period: PeriodInput, ...Filters });
+
+export const TrendInput = z.object({
+  weeks: z.number().int().nullable().describe(`How many weeks, ${MIN_WEEKS} to ${MAX_WEEKS}; null if the user gave no number`),
+  ...Filters,
+});
 
 export const FindInput = z.object({
   period: PeriodInput,
@@ -223,6 +240,37 @@ const json = (value: unknown) => ({ type: 'json' as const, value: value as never
 
 // ─── the tools ───────────────────────────────────────────────────────────────
 
+/**
+ * The highest and lowest finished weeks, picked here so the model never compares amounts. The current week is left out,
+ * and so are the empty weeks before the first one with spending. Ties go to the most recent week.
+ */
+function extremes(weeks: TrendWeek[]) {
+  const done = weeks.filter((w) => !w.in_progress);
+  const first = done.findIndex((w) => w.total > 0);
+  if (first < 0) return {};
+  const candidates = done.slice(first);
+  const highest = candidates.reduce((a, b) => (b.total >= a.total ? b : a));
+  const lowest = candidates.reduce((a, b) => (b.total <= a.total ? b : a));
+  if (highest.total === lowest.total) return {};
+  const view = (w: TrendWeek) => ({ week_text: periodText(w), total_text: formatMoney(w.total) });
+  return { highest_week: view(highest), lowest_week: view(lowest) };
+}
+
+function trendView(asked: number | null, weeks: TrendWeek[]) {
+  return {
+    weeks_count_text: countText(weeks.length),
+    ...(asked !== null && asked !== weeks.length && { clamped: true }),
+    ...(weeks.every((w) => w.count === 0) && { no_expenses: true }),
+    weeks: weeks.map((w) => ({
+      week_text: periodText(w),
+      total_text: formatMoney(w.total),
+      count_text: countText(w.count),
+      ...(w.in_progress && { in_progress: true }),
+    })),
+    ...extremes(weeks),
+  };
+}
+
 export interface ToolsContext {
   impl: ControlaTools;
   gate: WriteGate;
@@ -296,6 +344,30 @@ export function createAgentTools({ impl, gate, today, onError }: ToolsContext) {
         }));
       },
       toModelOutput: ({ output }) => json(isError(output) ? output : summaryView(output.period, output.summary)),
+    }),
+
+    get_trend: tool({
+      description:
+        'Week-by-week totals for the last few calendar weeks up to today, optionally by category or payment method. Only for weekly or trend questions.',
+      inputSchema: TrendInput,
+      strict: true,
+      execute: async (input, { abortSignal }): Promise<TrendOutput | ToolError> => {
+        const weeks = resolveWeeks(today, input.weeks);
+        const filters = { categories: filterOrNull(input.categories), payment_methods: filterOrNull(input.payment_methods) };
+        return guard('get_trend', abortSignal, async () => {
+          const totals = await impl.getTrend({ weeks, ...filters }, { abortSignal });
+          return {
+            applied: { ...filters, search: null, sort: null },
+            weeks: weeks.map((w, i) => {
+              const found = totals.find((x) => x.from === w.from);
+              // A missing week would read as "you spent nothing": fail instead.
+              if (!found) throw new Error(`getTrend returned no totals for the week of ${w.from}`);
+              return { ...w, total: found.total, count: found.count, in_progress: i === weeks.length - 1 };
+            }),
+          };
+        });
+      },
+      toModelOutput: ({ input, output }) => json(isError(output) ? output : trendView(input?.weeks ?? null, output.weeks)),
     }),
 
     find_movements: tool({
