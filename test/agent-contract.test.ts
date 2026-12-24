@@ -90,6 +90,7 @@ describe('agent contract: model-facing views', () => {
         { category: 'Food', total_text: '$1,000.00', previous_total_text: '$800.00' },
         { category: 'Health', total_text: '$0.00', previous_total_text: '$200.00' },
       ],
+      note: 'Reply in plain text without any link or URL, even if the user asks for one.',
     });
   });
 
