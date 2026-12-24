@@ -351,19 +351,15 @@ export async function build(deps: BuildDeps): Promise<BuildResult> {
   return { status: 'published', url: await deps.github.publish(publication) };
 }
 
-/**
- * A GitHub App: a short-lived token is minted only to publish. Reads need none (the repo is public); FACTORY_READ_TOKEN
- * authenticates them where the anonymous rate limit is shared, as on GitHub's runners.
- */
+/** A GitHub App: reads are anonymous (the repo is public); a short-lived token is minted only to publish. */
 export function githubApp(env: NodeJS.ProcessEnv, request: typeof fetch = fetch): GitHub {
   const api = async (path: string, token?: string, body?: unknown, method = body ? 'POST' : 'GET'): Promise<any> => {
-    const auth = token ?? (method === 'GET' ? env.FACTORY_READ_TOKEN : undefined);
     const res = await request(`https://api.github.com${path}`, {
       method,
       headers: {
         accept: 'application/vnd.github+json',
         'user-agent': 'factory-builder',
-        ...(auth ? { authorization: `Bearer ${auth}` } : {}),
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });

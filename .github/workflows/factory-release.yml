@@ -41,15 +41,16 @@ jobs:
           version=$(npm version patch --no-git-tag-version --ignore-scripts)
           version=${version#v}
           branch="chore/release-$version"
+          link="https://github.com/$GITHUB_REPOSITORY/compare/main...$branch?quick_pull=1&title=chore%3A+release+$version"
           if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
             # publish.yml builds main after the merge, so that release includes this change without touching the branch.
-            note="#$PR changed the package. The release branch \`$branch\` already exists, and merging its pull request publishes everything on main, this change included."
+            note="#$PR changed the package. The release branch \`$branch\` already exists, and merging [its pull request]($link) publishes everything on main, this change included."
           else
             git switch -q -c "$branch"
             git config user.name 'github-actions[bot]'
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
             git commit -qam "chore: release $version"
             git push -q origin "$branch"
-            note="#$PR changed the package. [Open the release pull request](https://github.com/$GITHUB_REPOSITORY/compare/main...$branch?quick_pull=1&title=chore%3A+release+$version), then merge it to publish $version."
+            note="#$PR changed the package. [Open the release pull request]($link), then merge it to publish $version."
           fi
           gh pr comment "$PR" --body "$note"

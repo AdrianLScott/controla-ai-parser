@@ -189,15 +189,4 @@ describe('factory builder', () => {
     expect(calls.find((c) => c.path.endsWith('/pulls'))!.body.draft).toBe(true);
     expect(calls.at(-1)!.body).toEqual({ labels: ['factory'] });
   });
-
-  it('authenticates reads with FACTORY_READ_TOKEN when it is set', async () => {
-    const seen: (string | undefined)[] = [];
-    const fake = (async (_url: string, init: RequestInit) => {
-      seen.push((init.headers as Record<string, string>).authorization);
-      return new Response(JSON.stringify([]));
-    }) as typeof fetch;
-    await githubApp({ FACTORY_READ_TOKEN: 'r' }, fake).openPrs();
-    await githubApp({}, fake).openPrs();
-    expect(seen).toEqual(['Bearer r', undefined]);
-  });
 });
