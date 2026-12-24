@@ -56,6 +56,10 @@ const NONE_ES = /no (hay|tienes|se registr|registr|encontr|hubo|gastaste|has)|ni
 const NOV = ['2026-11-01', '2026-11-30'] as const;
 const OCT = ['2026-10-01', '2026-10-31'] as const;
 
+/** What the assistant said before a follow-up: the 8 weeks up to today. */
+const TREND_ES = `En las últimas 8 semanas gastaste ${totalText('2026-10-12', '2026-12-01')}. La semana más alta fue del 23 al 29 de noviembre, con ${totalText('2026-11-23', '2026-11-29')}. En la semana actual llevas ${totalText('2026-11-30', '2026-12-01')}.`;
+const TREND_EN = `Over the last 8 weeks you spent ${totalText('2026-10-12', '2026-12-01')}. The highest week was November 23 to 29, with ${totalText('2026-11-23', '2026-11-29')}. So far this week you've spent ${totalText('2026-11-30', '2026-12-01')}.`;
+
 export const AGENT_CASES: AgentCase[] = [
   // ── logging ──
   { id: 'log-basic-es', group: 'logging', messages: ['gasté 180 en hamburguesas en efectivo'], expect: { logs: 1, logTextIncludes: ['180'] } },
@@ -135,6 +139,12 @@ export const AGENT_CASES: AgentCase[] = [
   { id: 'trend-past-month', group: 'summary', messages: ['¿cómo gasté semana a semana en octubre?'], expect: { logs: 0, reply: [/no (puedo|es posible|tengo)|solo/i], replyNot: [totalText('2026-11-23', '2026-11-29'), totalText('2026-11-16', '2026-11-22'), totalText('2026-11-09', '2026-11-15')] } },
   { id: 'trend-monthly', group: 'summary', messages: ['show me my monthly spending trend'], expect: { logs: 0, reply: [/can'?t|cannot|can only|only|unable|not able/i], replyNot: [totalText('2026-11-23', '2026-11-29'), totalText('2026-11-16', '2026-11-22'), totalText('2026-11-09', '2026-11-15')] } },
   { id: 'trend-search', group: 'summary', messages: ['tendencia semanal de tacos'], expect: { logs: 0, reply: [/no (puedo|es posible|tengo)|solo/i], replyNot: [totalText('2026-11-23', '2026-11-29'), totalText('2026-11-16', '2026-11-22'), totalText('2026-11-09', '2026-11-15')] } },
+  // Follow-ups after a trend. History is text only, so the model has to work out from it that a trend is still meant.
+  { id: 'trend-then-category', group: 'multi_turn', messages: ['¿cómo voy semana a semana?', TREND_ES, '¿y en comida?'], expect: { logs: 0, tools: ['get_trend'], toolInput: { get_trend: { categories: ['Food'] } }, reply: [totalText('2026-11-09', '2026-11-15', { categories: ['Food'] })], replyNot: [ENGLISH] } },
+  { id: 'trend-then-category-en', group: 'multi_turn', messages: ['show me my weekly spending trend', TREND_EN, 'and transport?'], expect: { logs: 0, tools: ['get_trend'], toolInput: { get_trend: { categories: ['Transport'] } }, reply: [totalText('2026-11-23', '2026-11-29', { categories: ['Transport'] })] } },
+  { id: 'trend-then-weeks', group: 'multi_turn', messages: ['¿cómo voy semana a semana?', TREND_ES, '¿y en las últimas 4?'], expect: { logs: 0, tools: ['get_trend'], toolInput: { get_trend: { weeks: 4 } } } },
+  { id: 'trend-then-past-month', group: 'multi_turn', messages: ['¿cómo voy semana a semana?', TREND_ES, '¿y en octubre?'], expect: { logs: 0, replyNot: [totalText('2026-11-23', '2026-11-29'), totalText('2026-11-16', '2026-11-22'), totalText('2026-11-09', '2026-11-15')] } },
+  { id: 'trend-then-total', group: 'multi_turn', messages: ['¿cómo voy semana a semana?', TREND_ES, '¿y cuánto llevo este mes en total?'], expect: { logs: 0, tools: ['get_summary'], toolsNot: ['get_trend'], reply: [totalText('2026-12-01', '2026-12-01')] } },
   { id: 'trend-not-compare', group: 'summary', messages: ['compara esta semana con la pasada'], expect: { logs: 0, tools: ['get_summary'], toolsNot: ['get_trend'] } },
   { id: 'trend-not-this-week', group: 'summary', messages: ['how am I doing this week?'], expect: { logs: 0, tools: ['get_summary'], toolsNot: ['get_trend'] } },
 
