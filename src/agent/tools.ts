@@ -120,16 +120,17 @@ export const LogExpenseInput = z.object({
 
 export const SummaryInput = z.object({ period: PeriodInput, ...Filters });
 
-/** `asks_for` comes first: the model fills the fields in order, so it settles what was asked before anything else. */
+/** What was asked comes first, copied rather than judged: `trendCovers` decides in code whether the trend can show it. */
 export const TrendInput = z.object({
-  asks_for: z
-    .enum(['recent_weeks', 'past_period', 'monthly_or_daily', 'item_or_place'])
-    .describe(
-      'recent_weeks: the normal case, all spending or a category or payment method, with or without a number of weeks. ' +
-        'past_period: it names a past month or period ("semana a semana en octubre"). ' +
-        'monthly_or_daily: a trend by month or by day ("monthly trend"). ' +
-        'item_or_place: something named in descriptions that is not a category ("tacos", "uber", "oxxo").',
-    ),
+  step: z.enum(['week', 'month', 'day']).describe('The step the user asked for: "monthly trend" or "mes a mes" is month, "daily" is day, otherwise week'),
+  named_period: z
+    .string()
+    .nullable()
+    .describe('A month, year or past period the user named, copied ("octubre", "last month"); null if none. "Last 4 weeks" is not one: use weeks'),
+  named_item: z
+    .string()
+    .nullable()
+    .describe('The thing the user wants the trend of, copied, when it is not a category or payment method ("tacos", "uber", "oxxo"); else null'),
   weeks: z.number().int().nullable().describe(`How many weeks, ${MIN_WEEKS} to ${MAX_WEEKS}. Null when the user gave no number: never ask for it`),
   ...Filters,
 });
@@ -141,6 +142,15 @@ export const FindInput = z.object({
   sort: z.enum(['recent', 'largest']),
   limit: z.number().int().describe('How many to return, 1 to 20'),
 });
+
+/** Small models fill a nullable text with these instead of null. */
+const given = (x: string | null) => !!x?.trim() && !/^(null|none|n\/a)$/i.test(x.trim());
+/** "Recent weeks" copied into named_period is what the trend shows anyway. */
+const RECENT = /semana|week|recient|recent/i;
+
+function trendCovers({ step, named_period, named_item }: z.infer<typeof TrendInput>): boolean {
+  return step === 'week' && !(given(named_period) && !RECENT.test(named_period!)) && !given(named_item);
+}
 
 type PeriodIn = z.infer<typeof PeriodInput>;
 
@@ -269,13 +279,15 @@ function extremes(weeks: TrendWeek[]) {
 
 /** Sent with the result instead of in the instructions, where longer rules made the model worse at unrelated messages. */
 const TREND_NOTE =
-  "The app already shows every week: don't list or add them up. Say how many weeks (weeks_count_text), highest_week and lowest_week if present, " +
+  "The app already shows every week: don't list or add them up. Say how many weeks (weeks_count_text) and their total_text, highest_week and lowest_week if present, " +
   "each with its dates and total_text, and the in_progress week's total so far. That week isn't over, so don't call it a drop. " +
   'If no_expenses, say there are none in those weeks.';
 
 function trendView(asked: number | null, weeks: TrendWeek[]) {
   return {
     weeks_count_text: countText(weeks.length),
+    total_text: formatMoney(weeks.reduce((n, w) => n + w.total, 0)),
+    count_text: countText(weeks.reduce((n, w) => n + w.count, 0)),
     ...(asked !== null && asked !== weeks.length && { clamped: true }),
     ...(weeks.every((w) => w.count === 0) && { no_expenses: true }),
     weeks: weeks.map((w) => ({
@@ -371,7 +383,7 @@ export function createAgentTools({ impl, gate, today, onError }: ToolsContext) {
       strict: true,
       execute: async (input, { abortSignal }): Promise<TrendOutput | ToolError> => {
         // Refused in code, so an unsupported question never gets another period's or another filter's numbers.
-        if (input.asks_for !== 'recent_weeks') return fail('trend_not_covered');
+        if (!trendCovers(input)) return fail('trend_not_covered');
         const weeks = resolveWeeks(today, input.weeks);
         const filters = { categories: filterOrNull(input.categories), payment_methods: filterOrNull(input.payment_methods) };
         return guard('get_trend', abortSignal, async () => {

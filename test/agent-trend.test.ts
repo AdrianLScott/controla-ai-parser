@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createAgentTools, createWriteGate, resolveWeeks, type ControlaTools } from '../src/agent/index.js';
 
-const INPUT = { weeks: null, categories: null, payment_methods: null, asks_for: 'recent_weeks' };
+const INPUT = { weeks: null, categories: null, payment_methods: null, step: 'week', named_period: null, named_item: null };
 
 /** `totals` are cents per week, oldest first; the last is the current week. */
 async function run(totals: number[], input: Partial<Record<keyof typeof INPUT, unknown>> = {}, getTrend?: ControlaTools['getTrend']) {
@@ -77,12 +77,25 @@ describe('get_trend model view', () => {
     expect((await run([1, 2])).view).not.toHaveProperty('clamped');
   });
 
-  it('refuses what it cannot show, without asking storage', async () => {
-    const { output, view } = await run([1, 2], { asks_for: 'item_or_place' }, async () => {
+  it('refuses a past period, another step or a named item, without asking storage', async () => {
+    const storage = async () => {
       throw new Error('storage was asked');
-    });
-    expect(output.error).toBe('trend_not_covered');
-    expect(view.error).toBe('trend_not_covered');
+    };
+    for (const input of [{ named_period: 'octubre' }, { step: 'month' }, { step: 'day' }, { named_item: 'tacos' }]) {
+      const { output, view } = await run([1, 2], input, storage);
+      expect(output.error).toBe('trend_not_covered');
+      expect(view.error).toBe('trend_not_covered');
+    }
+  });
+
+  it('answers when the copied fields say nothing new', async () => {
+    for (const input of [{ named_period: 'last 4 weeks' }, { named_period: 'null', named_item: ' ' }]) {
+      expect((await run([1, 2], input)).output.weeks).toHaveLength(2);
+    }
+  });
+
+  it('totals the weeks in code', async () => {
+    expect((await run([100, 200, 300])).view).toMatchObject({ total_text: '$6.00', count_text: '3' });
   });
 
   it('fails when storage leaves out a week, never showing zero for it', async () => {
