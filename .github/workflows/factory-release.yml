@@ -16,6 +16,7 @@ jobs:
   bump:
     if: >-
       github.event.pull_request.merged &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
       contains(github.event.pull_request.labels.*.name, 'factory')
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -31,7 +32,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
         run: |
-          if ! gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" -q '.[].filename' | grep -q '^src/'; then
+          # On its own line, so a failed request fails the job instead of reading as "no change".
+          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" -q '.[].filename')
+          if ! grep -q '^src/' <<< "$files"; then
             echo "No change under src/: nothing to release."
             exit 0
           fi
