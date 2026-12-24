@@ -120,15 +120,15 @@ export const LogExpenseInput = z.object({
 
 export const SummaryInput = z.object({ period: PeriodInput, ...Filters });
 
-/** `not_covered` comes first: the model fills the fields in order, so it settles what was asked before anything else. */
+/** `asks_for` comes first: the model fills the fields in order, so it settles what was asked before anything else. */
 export const TrendInput = z.object({
-  not_covered: z
-    .enum(['past_period', 'monthly_or_daily', 'item_or_place'])
-    .nullable()
+  asks_for: z
+    .enum(['recent_weeks', 'past_period', 'monthly_or_daily', 'item_or_place'])
     .describe(
-      'past_period: the question names a past month or period ("semana a semana en octubre"). ' +
-        'monthly_or_daily: it asks for a trend by month or by day ("monthly trend"). ' +
-        'item_or_place: a trend of something named in descriptions, like "tacos", "uber" or "oxxo", which are not categories. Else null.',
+      'recent_weeks: the normal case, all spending or a category or payment method, with or without a number of weeks. ' +
+        'past_period: it names a past month or period ("semana a semana en octubre"). ' +
+        'monthly_or_daily: a trend by month or by day ("monthly trend"). ' +
+        'item_or_place: something named in descriptions that is not a category ("tacos", "uber", "oxxo").',
     ),
   weeks: z.number().int().nullable().describe(`How many weeks, ${MIN_WEEKS} to ${MAX_WEEKS}. Null when the user gave no number: never ask for it`),
   ...Filters,
@@ -371,7 +371,7 @@ export function createAgentTools({ impl, gate, today, onError }: ToolsContext) {
       strict: true,
       execute: async (input, { abortSignal }): Promise<TrendOutput | ToolError> => {
         // Refused in code, so an unsupported question never gets another period's or another filter's numbers.
-        if (input.not_covered) return fail('trend_not_covered');
+        if (input.asks_for !== 'recent_weeks') return fail('trend_not_covered');
         const weeks = resolveWeeks(today, input.weeks);
         const filters = { categories: filterOrNull(input.categories), payment_methods: filterOrNull(input.payment_methods) };
         return guard('get_trend', abortSignal, async () => {

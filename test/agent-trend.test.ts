@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createAgentTools, createWriteGate, resolveWeeks, type ControlaTools } from '../src/agent/index.js';
 
-const INPUT = { weeks: null, categories: null, payment_methods: null, not_covered: null };
+const INPUT = { weeks: null, categories: null, payment_methods: null, asks_for: 'recent_weeks' };
 
 /** `totals` are cents per week, oldest first; the last is the current week. */
 async function run(totals: number[], input: Partial<Record<keyof typeof INPUT, unknown>> = {}, getTrend?: ControlaTools['getTrend']) {
@@ -78,7 +78,7 @@ describe('get_trend model view', () => {
   });
 
   it('refuses what it cannot show, without asking storage', async () => {
-    const { output, view } = await run([1, 2], { not_covered: 'item_or_place' }, async () => {
+    const { output, view } = await run([1, 2], { asks_for: 'item_or_place' }, async () => {
       throw new Error('storage was asked');
     });
     expect(output.error).toBe('trend_not_covered');
