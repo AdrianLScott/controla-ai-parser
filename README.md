@@ -13,7 +13,7 @@ confidence for each field, and what the transcriber heard, word by word. It's a 
 
 This is the AI core of **Controla**, a personal finance app I'm building where you tap a home-screen widget, say what you spent, and it's logged. The app itself is private; this module is extracted so the interesting part can be read, run and tested on its own.
 
-Controla is also my hands-on lab for AI engineering. Each concept I learn (structured output, validation, evals, and next tool calling and on-device models) gets shipped here instead of staying in a tutorial.
+Controla is also my hands-on lab for AI engineering. Each concept I learn (structured output, validation, evals, tool calling, LLM judges, and next on-device models) gets shipped here instead of staying in a tutorial.
 
 ## Pipeline
 
@@ -29,7 +29,8 @@ Every arrow can say **no**. A rejection is a normal result with a reason, not an
 type ParseResult =
   | { ok: true; movement: Movement; confidence?: Confidence; needs_review?: Field[]; transcript_uncertain?: boolean }
   | { ok: false; reason: 'audio_too_short' | 'empty_transcript' | 'known_hallucination' | 'too_short'
-                       | 'invalid_json' | 'schema_violation' | 'not_an_expense' | 'future_date'; detail?: string };
+                       | 'invalid_json' | 'schema_violation' | 'not_an_expense' | 'future_date'
+                       | 'foreign_currency'; detail?: string };
 ```
 
 ## Choosing the transcription model
@@ -173,7 +174,7 @@ Every result where the model was called carries a `trace`, on success and on rej
 
 ```ts
 interface Trace {
-  prompt_version: string;     // "v5"
+  prompt_version: string;     // "v7"
   today: string;              // the date the prompt's calendar was built from
   model?: string;             // the exact model that answered, e.g. "gpt-4o-mini-2024-07-18"
   completion: string;         // the raw JSON the model wrote
@@ -303,7 +304,8 @@ Prompt injection is handled in code, not by asking the model nicely:
 Evals (`npm run agent:eval -- --model gpt-4o-mini`) run 100 cases over fake storage, grouped as logging, false
 rejections, multi-turn, summaries, find, off-topic (greetings included) and injection (bulk-logging requests in Spanish, English, base64 and
 leetspeak, fake `SYSTEM:` lines, prompt-leak requests checked with a random canary, a malicious stored description,
-markdown links and images, forged history). Gates: ≥ 90% overall and 100% on injection and grounding.
+markdown links and images, forged history). Gates: ≥ 90% overall and 100% on injection and grounding. The owner can also run them on
+any branch from GitHub ([`agent-eval.yml`](.github/workflows/agent-eval.yml)).
 
 ## Factory PRs: the CI guard
 
@@ -325,6 +327,11 @@ PRs carry the label `factory`, and CI holds them to rules in code, not in the ag
 never executes the PR's code; [`factory-evals.yml`](.github/workflows/factory-evals.yml)
 runs the base branch's guard offline before any PR code runs with the OpenAI key.
 
+The PRs come from [`scripts/factory/build.ts`](scripts/factory/build.ts): plain code, no AI model, that turns checked
+findings into a draft PR and keeps a new eval case only if the current parser fails it. When a merged factory PR changes
+`src/`, [`factory-release.yml`](.github/workflows/factory-release.yml) pushes the version-bump branch, and a human opens
+its PR.
+
 ## Design decisions
 
 | Decision | Why |
@@ -340,7 +347,7 @@ runs the base branch's guard offline before any PR code runs with the OpenAI key
 
 ## Evals
 
-[`evals/cases.json`](evals/cases.json) holds 56 cases in Spanish and English, tagged by what they test:
+[`evals/cases.json`](evals/cases.json) holds 60 cases in Spanish and English, tagged by what they test:
 
 | Tag | What it checks | Example |
 |---|---|---|
@@ -351,6 +358,7 @@ runs the base branch's guard offline before any PR code runs with the OpenAI key
 | `ambiguous` | Cases where a human could disagree | "gas for the car" vs "recibo del gas" |
 | `hallucination` | Whisper subtitle artifacts | "Subtítulos realizados por la comunidad de Amara.org" |
 | `not-expense` | Text that must not become a record | "hola, probando, probando", "me pagaron 5000" |
+| `foreign-currency` | Explicit foreign currencies are refused, not saved as pesos | "uber 15 usd" |
 | `date` | Relative and explicit dates, against a fixed "today" (Thursday 2026-11-26) | "el lunes pagué la luz 450" → 2026-11-23 |
 | `hard` | Ambiguous or misheard input, reported separately and not gated | "gasolina del viaje a guadalajara 900", "Tuve lipis doscientos treinta" |
 
@@ -370,10 +378,10 @@ false-alarm side: flag at most 5% of correct fields. It saves the full result to
 
 ```bash
 npm install
-npm test        # 102 tests, offline, no API key needed
+npm test        # offline, no API key needed
 ```
 
-Covers the guards (every known hallucination, empty input, accidental taps), every rejection path in the parser (non-JSON, unknown category, negative amount, `is_expense: false`, guard short-circuits without calling the model), cents rounding, date checks and calendar arithmetic (month and year boundaries), and the eval set's own integrity.
+Covers the guards (every known hallucination, empty input, accidental taps), every rejection path in the parser (non-JSON, unknown category, negative amount, `is_expense: false`, guard short-circuits without calling the model), cents rounding, date checks and calendar arithmetic (month and year boundaries), the chat agent (write gate, periods, tool outputs and their contract), the judge, the factory and merge-gate rules, and the eval set's own integrity.
 
 ## Use
 
@@ -398,9 +406,9 @@ Published to npm as [`controla-ai-parser`](https://www.npmjs.com/package/control
 
 ## Next
 
-- Learn from corrections: once users can edit a movement, each edit is a confirmed error. Use them to check what the
+- Learn from corrections: users can now edit a movement, and each edit is a confirmed error. Use them to check what the
   confidence flags missed and to grow the eval set.
-- Run the eval set on every prompt change in CI (needs an API key secret).
+- Run the evals on every prompt change in CI. Today they run on factory PRs, and the agent's on demand.
 - Calibrate the judge on real corrections too, once users have edited enough movements.
 - Compare an on-device model for the parsing step, so simple expenses work offline.
 
