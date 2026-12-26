@@ -272,6 +272,19 @@ const agent = createControlaAgent({
 });
 ```
 
+**Generative UI.** In Controla's app the chat answers with native cards as well as text, and each card is drawn from a tool
+result:
+
+| Tool | What the app draws |
+|---|---|
+| `log_expense` | the saved expense, with undo and the fields to review |
+| `get_summary` | total, change and share by category, expandable into a comparison |
+| `get_trend` | a bar per week |
+| `find_movements` | a list whose rows open each expense |
+
+The model picks the tool and writes the text; it never writes UI or card props. The storage behind the tool supplies the
+data, and the client decides how it looks. That way an injected instruction can't draw a false total or an unexpected button.
+
 **Tool outputs for clients.** The raw output of each tool (what a UI draws cards from, not what the model sees) is
 described by `controla-ai-parser/agent/contract`: types, runtime guards (`isSummaryOutput`, `isTrendOutput`, `isFindOutput`,
 `isLogExpenseResult`, `isToolError`) and fixtures, with no dependencies, so it is safe to import in a browser or
