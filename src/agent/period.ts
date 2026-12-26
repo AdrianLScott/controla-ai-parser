@@ -62,6 +62,36 @@ export function resolveWeeks(today: string, n: number | null = DEFAULT_WEEKS): W
   });
 }
 
+export const MIN_MONTHS = 2;
+export const MAX_MONTHS = 12;
+export const DEFAULT_MONTHS = 6;
+
+/** The last `n` calendar months, oldest first; the last one ends today. `n` is clamped to MIN_MONTHS..MAX_MONTHS. */
+export function resolveMonths(today: string, n: number | null = DEFAULT_MONTHS): Week[] {
+  if (!isIsoDate(today)) throw new RangeError(`Not a YYYY-MM-DD date: ${today}`);
+  const count = Math.min(Math.max(Math.trunc(n ?? DEFAULT_MONTHS), MIN_MONTHS), MAX_MONTHS);
+  return monthsBack(today, count).map(([y, m], i) => ({ from: iso(y, m, 1), to: i === count - 1 ? today : iso(y, m, monthDays(y, m)) }));
+}
+
+/**
+ * This month up to today (last), and the same days of the `n` months before it, oldest first. A shorter month ends on its
+ * last day: on the 31st, November counts whole.
+ */
+export function resolvePace(today: string, n = DEFAULT_MONTHS): Week[] {
+  if (!isIsoDate(today)) throw new RangeError(`Not a YYYY-MM-DD date: ${today}`);
+  const [, , d] = parts(today);
+  return monthsBack(today, n + 1).map(([y, m]) => ({ from: iso(y, m, 1), to: iso(y, m, Math.min(d, monthDays(y, m))) }));
+}
+
+/** `[year, month]` of the last `count` months, oldest first, today's included. */
+function monthsBack(today: string, count: number): [number, number][] {
+  const [y, m] = parts(today);
+  return Array.from({ length: count }, (_, i) => {
+    const index = y * 12 + (m - 1) - (count - 1 - i);
+    return [Math.floor(index / 12), (index % 12) + 1];
+  });
+}
+
 export const MAX_LAST_DAYS = 366;
 /** Ten years: enough for any real question, small enough to keep queries bounded. */
 export const MAX_RANGE_DAYS = 3660;

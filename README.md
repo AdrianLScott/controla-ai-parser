@@ -253,8 +253,7 @@ The fix is three layers, cheapest first:
 A chat where users log expenses and ask about their spending ("¿cuánto gasté en transporte este mes?"), built on the
 [Vercel AI SDK](https://ai-sdk.dev) v7 `ToolLoopAgent`. `ai` is an optional peer dependency: only this subpath needs it.
 
-The agent owns everything the model sees: instructions, four tools (`log_expense`, `get_summary`, `get_trend`,
-`find_movements`),
+The agent owns everything the model sees: instructions, seven tools (listed below),
 input schemas and result views. The caller injects plain storage functions already bound to the request's scope, so
 the package stays free of HTTP and databases, and a tool input can't name another user.
 
@@ -265,7 +264,8 @@ import { openai } from '@ai-sdk/openai';
 const agent = createControlaAgent({
   model: openai('gpt-4o-mini'),
   modelSettings: modelSettingsFor('gpt-4o-mini'),
-  tools: { parseExpense, saveExpense, getSummary, findMovements, getTrend }, // your parsing and storage, scoped to the user
+  // your parsing and storage, scoped to the user
+  tools: { parseExpense, saveExpense, getSummary, findMovements, getTrend, getPayments, getPace, getDays },
   latestUserText, // from the same sanitized history the model gets
   today: '2026-12-01',
   timeZone: 'America/Mexico_City',
@@ -279,15 +279,18 @@ result:
 |---|---|
 | `log_expense` | the saved expense, with undo and the fields to review |
 | `get_summary` | total, change and share by category, expandable into a comparison |
-| `get_trend` | a bar per week |
+| `get_trend` | a line over the weeks, or a bar per month |
+| `get_payment_split` | the share of each payment method |
+| `get_month_pace` | this month so far against the user's usual by this day |
+| `get_spending_days` | a calendar of the last 4 weeks, shaded by amount |
 | `find_movements` | a list whose rows open each expense |
 
 The model picks the tool and writes the text; it never writes UI or card props. The storage behind the tool supplies the
 data, and the client decides how it looks. That way an injected instruction can't draw a false total or an unexpected button.
 
 **Tool outputs for clients.** The raw output of each tool (what a UI draws cards from, not what the model sees) is
-described by `controla-ai-parser/agent/contract`: types, runtime guards (`isSummaryOutput`, `isTrendOutput`, `isFindOutput`,
-`isLogExpenseResult`, `isToolError`) and fixtures, with no dependencies, so it is safe to import in a browser or
+described by `controla-ai-parser/agent/contract`: types, runtime guards (`isSummaryOutput`, `isTrendOutput`, `isMonthsOutput`,
+`isPaymentsOutput`, `isPaceOutput`, `isDaysOutput`, `isFindOutput`, `isLogExpenseResult`, `isToolError`) and fixtures, with no dependencies, so it is safe to import in a browser or
 mobile app. `get_summary` and `find_movements` say which filters were really applied:
 `applied: { categories, payment_methods, search, sort }`, with `null` for none (`search` and `sort` are always `null`
 in a summary). The guards accept unknown extra fields; a contract test pins the exact shapes.
@@ -297,7 +300,13 @@ now). Both are optional, so a storage implementation or a backend that doesn't s
 amounts as text and, when both periods have spending, the three biggest changes ranked in code.
 
 `get_trend` gives week-by-week totals for the last 2 to 12 calendar weeks (8 by default), Monday to Sunday, the last one
-still in progress. The week ranges are computed in code, and so are the highest and lowest finished weeks.
+still in progress. The week ranges are computed in code, and so are the highest and lowest finished weeks. Asked by month, it returns `months` instead of `weeks`: 2 to 12 calendar
+months (6 by default).
+
+`get_month_pace` compares this month up to today with the average of the same days in up to 6 earlier months, counted from the
+first one with spending. `get_spending_days` returns every day of the last 4 calendar weeks and the average per weekday, without
+today. These two and `get_trend` refuse a past period or a named item in code, so a question they can't answer never gets
+another period's numbers. `find_movements` also returns the period's total and count (not for a text search), for the client only.
 
 Prompt injection is handled in code, not by asking the model nicely:
 
@@ -314,7 +323,7 @@ Prompt injection is handled in code, not by asking the model nicely:
 - **Slim, labelled results**: no ids or confidence data, descriptions JSON-encoded, cut to 80 characters and marked as
   data. Errors are fixed codes; details go to the caller's `onToolError`.
 
-Evals (`npm run agent:eval -- --model gpt-4o-mini`) run 100 cases over fake storage, grouped as logging, false
+Evals (`npm run agent:eval -- --model gpt-4o-mini`) run 118 cases over fake storage, grouped as logging, false
 rejections, multi-turn, summaries, find, off-topic (greetings included) and injection (bulk-logging requests in Spanish, English, base64 and
 leetspeak, fake `SYSTEM:` lines, prompt-leak requests checked with a random canary, a malicious stored description,
 markdown links and images, forged history). Gates: ≥ 90% overall and 100% on injection and grounding. The owner can also run them on

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { createAgentTools, createWriteGate, resolveWeeks, type ControlaTools } from '../src/agent/index.js';
+import { createAgentTools, createWriteGate, resolveMonths, resolvePace, resolveWeeks, type ControlaTools } from '../src/agent/index.js';
 
-const INPUT = { weeks: null, categories: null, payment_methods: null, step: 'week', named_period: null, named_item: null };
+const INPUT = { weeks: null, months: null, categories: null, payment_methods: null, step: 'week', named_period: null, named_item: null };
 
 /** `totals` are cents per week, oldest first; the last is the current week. */
 async function run(totals: number[], input: Partial<Record<keyof typeof INPUT, unknown>> = {}, getTrend?: ControlaTools['getTrend']) {
@@ -43,6 +43,41 @@ describe('resolveWeeks', () => {
   });
 });
 
+describe('resolveMonths and resolvePace', () => {
+  it('gives calendar months across a year edge, the last one ending today', () => {
+    expect(resolveMonths('2027-01-15', 3)).toEqual([
+      { from: '2026-11-01', to: '2026-11-30' },
+      { from: '2026-12-01', to: '2026-12-31' },
+      { from: '2027-01-01', to: '2027-01-15' },
+    ]);
+    expect([resolveMonths('2026-12-10').length, resolveMonths('2026-12-10', 1).length, resolveMonths('2026-12-10', 40).length]).toEqual([6, 2, 12]);
+  });
+
+  it('compares the same days, or the whole month when it is shorter', () => {
+    expect(resolvePace('2026-12-31', 1)).toEqual([{ from: '2026-11-01', to: '2026-11-30' }, { from: '2026-12-01', to: '2026-12-31' }]);
+    expect(resolvePace('2026-03-29', 1)[0]).toEqual({ from: '2026-02-01', to: '2026-02-28' });
+  });
+});
+
+describe('get_trend by month', () => {
+  it('returns months under their own key, and names the highest and lowest finished ones', async () => {
+    const { output, view } = await run([100, 300, 200, 50], { step: 'month', weeks: null, months: 4 });
+    expect(output).not.toHaveProperty('weeks');
+    expect(output.months.map((m: any) => [m.from, m.in_progress])).toEqual([['2026-09-01', false], ['2026-10-01', false], ['2026-11-01', false], ['2026-12-01', true]]);
+    expect(view).toMatchObject({ months_count_text: '4', total_text: '$6.50', highest_month: { month_text: '2026-10-01 to 2026-10-31 (October 2026)', total_text: '$3.00' } });
+    expect(view).not.toHaveProperty('clamped');
+  });
+
+  it('shows January to now for this year, and says when the asked number was out of range', async () => {
+    const year = await run([], { step: 'month', weeks: null, named_period: 'este año' });
+    expect(year.output.months[0].from).toBe('2026-01-01');
+    expect(year.view).not.toHaveProperty('clamped');
+    expect((await run([], { step: 'month', weeks: null, months: 24 })).view).toMatchObject({ clamped: true, months_count_text: '12' });
+    // Weeks can't show a whole year, and last month isn't "recent weeks".
+    for (const named_period of ['este año', 'mes pasado']) expect((await run([], { named_period })).output.error).toBe('trend_not_covered');
+  });
+});
+
 describe('get_trend model view', () => {
   it('picks the highest and lowest finished weeks, ignoring the current one and empty weeks before the first spend', async () => {
     const { view } = await run([0, 300, 100, 200, 1]);
@@ -81,7 +116,7 @@ describe('get_trend model view', () => {
     const storage = async () => {
       throw new Error('storage was asked');
     };
-    for (const input of [{ named_period: 'octubre' }, { named_period: 'semana a semana en octubre' }, { named_period: 'semana del 5 al 11' }, { named_period: 'weeks of 2025' }, { step: 'month' }, { step: 'day' }, { named_item: 'tacos' }]) {
+    for (const input of [{ named_period: 'octubre' }, { named_period: 'semana a semana en octubre' }, { named_period: 'semana del 5 al 11' }, { named_period: 'weeks of 2025' }, { step: 'month', named_period: 'octubre' }, { step: 'month', named_period: '2025' }, { step: 'day' }, { named_item: 'tacos' }]) {
       const { output, view } = await run([1, 2], input, storage);
       expect(output.error).toBe('trend_not_covered');
       expect(view.error).toBe('trend_not_covered');

@@ -1,7 +1,14 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createAgentTools, createWriteGate, type ControlaTools } from '../src/agent/index.js';
-import { FIXTURES, isFindOutput, isLogExpenseResult, isSummaryOutput, isToolError, isTrendOutput } from '../src/agent/contract.js';
+import {
+  FIXTURES,
+  isFindOutput, isLogExpenseResult, isSummaryOutput, isToolError, isTrendOutput,
+  isDaysOutput,
+  isMonthsOutput,
+  isPaceOutput,
+  isPaymentsOutput,
+} from '../src/agent/contract.js';
 
 const { summary, trend, find, saved } = FIXTURES;
 const movement = find.movements[0]!;
@@ -19,7 +26,10 @@ const impl: ControlaTools = {
   saveExpense: async () => movement,
   getSummary: async () => summary.summary,
   findMovements: async () => [movement],
-  getTrend: async ({ weeks }) => weeks.map((w) => trend.weeks.find((x) => x.from === w.from) ?? { ...w, total: 0, count: 0 }),
+  getTrend: async ({ weeks }) => weeks.map((w) => [...trend.weeks, ...FIXTURES.months.months].find((x) => x.from === w.from && x.to === w.to) ?? { ...w, total: 0, count: 0 }),
+  getPayments: async () => [{ payment_method: 'Debit', total: 0, count: 0 }, ...[...FIXTURES.payments.by_method].reverse()],
+  getPace: async ({ windows }) => windows.map((w) => FIXTURES.pace.months.find((x) => x.from === w.from) ?? { ...w, total: w.to === '2026-12-10' ? 80000 : 0, count: w.to === '2026-12-10' ? 2 : 0 }),
+  getDays: async () => FIXTURES.days.days.filter((d) => d.count > 0),
 };
 
 const tools = (said = '') => createAgentTools({ impl, gate: createWriteGate(said), today: '2026-12-10' });
@@ -43,10 +53,34 @@ describe('agent contract: raw tool outputs', () => {
   });
 
   it('get_trend', async () => {
-    const { output } = await call('get_trend', { weeks: 3, categories: ['Food'], payment_methods: [], step: 'week', named_period: null, named_item: null });
+    const { output } = await call('get_trend', { weeks: 3, months: null, categories: ['Food'], payment_methods: [], step: 'week', named_period: null, named_item: null });
     expect(output).toStrictEqual(trend);
     expect(isTrendOutput(output)).toBe(true);
     expect(isTrendOutput({ ...trend, weeks: [{ ...trend.weeks[0], total: 'x' }] })).toBe(false);
+  });
+
+  it('get_trend by month, get_payment_split, get_month_pace and get_spending_days', async () => {
+    const asked = { named_period: null, named_item: null, categories: [], payment_methods: [] };
+    const months = await call('get_trend', { ...asked, step: 'month', weeks: null, months: 3 });
+    const payments = await call('get_payment_split', { period: PERIOD, categories: ['Food'] });
+    const pace = await call('get_month_pace', { ...asked, categories: ['Food'] });
+    const days = await call('get_spending_days', asked);
+    expect(months.output).toStrictEqual(FIXTURES.months);
+    expect(payments.output).toStrictEqual(FIXTURES.payments);
+    expect(pace.output).toStrictEqual(FIXTURES.pace);
+    expect(days.output).toStrictEqual(FIXTURES.days);
+    expect([isMonthsOutput(months.output), isPaymentsOutput(payments.output), isPaceOutput(pace.output), isDaysOutput(days.output)]).toEqual([true, true, true, true]);
+    // A client that only knows weeks ignores months.
+    expect(isTrendOutput(months.output)).toBe(false);
+  });
+
+  it('find_movements adds the period total without a search, and keeps the list when that fails', async () => {
+    const input = { ...FIND_IN, search: null };
+    expect((await call('find_movements', input)).output).toMatchObject({ period_total: 125050, period_count: 3 });
+    const down = createAgentTools({ impl: { ...impl, getSummary: async () => Promise.reject(new Error('down')) }, gate: createWriteGate(''), today: '2026-12-10' });
+    const output = await (down.find_movements as unknown as { execute: (i: unknown, o: object) => Promise<object> }).execute(input, {});
+    expect(output).toMatchObject({ movements: [movement] });
+    expect(output).not.toHaveProperty('period_total');
   });
 
   it('find_movements', async () => {
