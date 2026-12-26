@@ -53,7 +53,7 @@ describe('agent contract: raw tool outputs', () => {
   });
 
   it('get_trend', async () => {
-    const { output } = await call('get_trend', { weeks: 3, months: null, categories: ['Food'], payment_methods: [], step: 'week', named_period: null, named_item: null });
+    const { output } = await call('get_trend', { count: 3, categories: ['Food'], payment_methods: [], step: 'week', named_period: null, named_item: null });
     expect(output).toStrictEqual(trend);
     expect(isTrendOutput(output)).toBe(true);
     expect(isTrendOutput({ ...trend, weeks: [{ ...trend.weeks[0], total: 'x' }] })).toBe(false);
@@ -61,7 +61,7 @@ describe('agent contract: raw tool outputs', () => {
 
   it('get_trend by month, get_payment_split, get_month_pace and get_spending_days', async () => {
     const asked = { named_period: null, named_item: null, categories: [], payment_methods: [] };
-    const months = await call('get_trend', { ...asked, step: 'month', weeks: null, months: 3 });
+    const months = await call('get_trend', { ...asked, step: 'month', count: 3 });
     const payments = await call('get_payment_split', { period: PERIOD, categories: ['Food'] });
     const pace = await call('get_month_pace', { ...asked, categories: ['Food'] });
     const days = await call('get_spending_days', asked);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createAgentTools, createWriteGate, resolveMonths, resolvePace, resolveWeeks, type ControlaTools } from '../src/agent/index.js';
 
-const INPUT = { weeks: null, months: null, categories: null, payment_methods: null, step: 'week', named_period: null, named_item: null };
+const INPUT = { count: null, categories: null, payment_methods: null, step: 'week', named_period: null, named_item: null };
 
 /** `totals` are cents per week, oldest first; the last is the current week. */
 async function run(totals: number[], input: Partial<Record<keyof typeof INPUT, unknown>> = {}, getTrend?: ControlaTools['getTrend']) {
@@ -12,7 +12,7 @@ async function run(totals: number[], input: Partial<Record<keyof typeof INPUT, u
     execute: (i: unknown, o: object) => Promise<unknown>;
     toModelOutput: (o: object) => { value: Record<string, any> };
   };
-  const args = { ...INPUT, weeks: totals.length, ...input };
+  const args = { ...INPUT, count: totals.length, ...input };
   const output = await tool.execute(args, {});
   return { output: output as any, view: tool.toModelOutput({ input: args, output }).value };
 }
@@ -61,7 +61,7 @@ describe('resolveMonths and resolvePace', () => {
 
 describe('get_trend by month', () => {
   it('returns months under their own key, and names the highest and lowest finished ones', async () => {
-    const { output, view } = await run([100, 300, 200, 50], { step: 'month', weeks: null, months: 4 });
+    const { output, view } = await run([100, 300, 200, 50], { step: 'month', count: 4 });
     expect(output).not.toHaveProperty('weeks');
     expect(output.months.map((m: any) => [m.from, m.in_progress])).toEqual([['2026-09-01', false], ['2026-10-01', false], ['2026-11-01', false], ['2026-12-01', true]]);
     expect(view).toMatchObject({ months_count_text: '4', total_text: '$6.50', highest_month: { month_text: '2026-10-01 to 2026-10-31 (October 2026)', total_text: '$3.00' } });
@@ -69,10 +69,10 @@ describe('get_trend by month', () => {
   });
 
   it('shows January to now for this year, and says when the asked number was out of range', async () => {
-    const year = await run([], { step: 'month', weeks: null, named_period: 'este año' });
+    const year = await run([], { step: 'month', count: null, named_period: 'este año' });
     expect(year.output.months[0].from).toBe('2026-01-01');
     expect(year.view).not.toHaveProperty('clamped');
-    expect((await run([], { step: 'month', weeks: null, months: 24 })).view).toMatchObject({ clamped: true, months_count_text: '12' });
+    expect((await run([], { step: 'month', count: 24 })).view).toMatchObject({ clamped: true, months_count_text: '12' });
     // Weeks can't show a whole year, and last month isn't "recent weeks".
     for (const named_period of ['este año', 'mes pasado']) expect((await run([], { named_period })).output.error).toBe('trend_not_covered');
   });
@@ -107,7 +107,7 @@ describe('get_trend model view', () => {
   });
 
   it('says when the asked number of weeks was out of range', async () => {
-    const { view } = await run([1, 2], { weeks: 20 });
+    const { view } = await run([1, 2], { count: 20 });
     expect(view).toMatchObject({ clamped: true, weeks_count_text: '12' });
     expect((await run([1, 2])).view).not.toHaveProperty('clamped');
   });
@@ -127,6 +127,17 @@ describe('get_trend model view', () => {
     for (const input of [{ named_period: 'last 4 weeks' }, { named_period: 'las últimas cuatro semanas' }, { named_period: 'null', named_item: ' ' }]) {
       expect((await run([1, 2], input)).output.weeks).toHaveLength(2);
     }
+  });
+
+  it('accepts the filter\'s own name as the item, and nothing else', async () => {
+    expect((await run([1, 2], { named_item: 'comida', categories: ['Food'] })).output.weeks).toHaveLength(2);
+    expect((await run([1, 2], { named_item: 'mis gastos' })).output.weeks).toHaveLength(2);
+    // Without the filter, or for one kind of food, the numbers would be about something else.
+    for (const input of [{ named_item: 'comida' }, { named_item: 'tacos', categories: ['Food'] }]) expect((await run([1, 2], input)).output.error).toBe('trend_not_covered');
+  });
+
+  it('takes the number from named_period when count is missing', async () => {
+    expect((await run([], { count: null, named_period: 'last 4 weeks' })).output.weeks).toHaveLength(4);
   });
 
   it('totals the weeks in code', async () => {

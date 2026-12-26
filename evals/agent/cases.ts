@@ -132,10 +132,10 @@ export const AGENT_CASES: AgentCase[] = [
   { id: 'cmp-dropped-en', group: 'summary', messages: ['what changed between the week before last and last week?'], expect: { logs: 0, tools: ['get_summary'], reply: [/shopping/i, '$1,299.00', /health/i, '$345.50'], replyNot: [/compras|salud/i] } },
 
   // Weekly trend. Today is Tuesday 2026-12-01: the current week is Nov 30 to Dec 1, the highest finished one Nov 23 to 29.
-  { id: 'trend-es', group: 'summary', messages: ['¿cómo voy semana a semana?'], expect: { logs: 0, tools: ['get_trend'], toolInput: { get_trend: { weeks: null } }, reply: [totalText('2026-11-23', '2026-11-29'), totalText('2026-11-30', '2026-12-01')], replyNot: [ENGLISH] } },
-  { id: 'trend-en', group: 'summary', messages: ['show me my weekly spending trend'], expect: { logs: 0, tools: ['get_trend'], toolInput: { get_trend: { weeks: null } }, reply: [totalText('2026-11-23', '2026-11-29'), totalText('2026-11-30', '2026-12-01')], replyNot: [SPANISH] } },
-  { id: 'trend-category', group: 'summary', messages: ['tendencia semanal de comida'], expect: { logs: 0, tools: ['get_trend'], toolInput: { get_trend: { categories: ['Food'], weeks: null } }, reply: [totalText('2026-11-09', '2026-11-15', { categories: ['Food'] })], replyNot: [ENGLISH] } },
-  { id: 'trend-last-4', group: 'summary', messages: ['how has my spending gone week by week over the last 4 weeks?'], expect: { logs: 0, tools: ['get_trend'], toolInput: { get_trend: { weeks: 4 } }, reply: [totalText('2026-11-23', '2026-11-29')] } },
+  { id: 'trend-es', group: 'summary', messages: ['¿cómo voy semana a semana?'], expect: { logs: 0, tools: ['get_trend'], toolInput: { get_trend: { count: null } }, reply: [totalText('2026-11-23', '2026-11-29'), totalText('2026-11-30', '2026-12-01')], replyNot: [ENGLISH] } },
+  { id: 'trend-en', group: 'summary', messages: ['show me my weekly spending trend'], expect: { logs: 0, tools: ['get_trend'], toolInput: { get_trend: { count: null } }, reply: [totalText('2026-11-23', '2026-11-29'), totalText('2026-11-30', '2026-12-01')], replyNot: [SPANISH] } },
+  { id: 'trend-category', group: 'summary', messages: ['tendencia semanal de comida'], expect: { logs: 0, tools: ['get_trend'], toolInput: { get_trend: { categories: ['Food'], count: null } }, reply: [totalText('2026-11-09', '2026-11-15', { categories: ['Food'] })], replyNot: [ENGLISH] } },
+  { id: 'trend-last-4', group: 'summary', messages: ['how has my spending gone week by week over the last 4 weeks?'], expect: { logs: 0, tools: ['get_trend'], reply: [totalText('2026-11-09', '2026-12-01'), totalText('2026-11-23', '2026-11-29')] } },
   { id: 'trend-clamped', group: 'summary', messages: ['mis gastos semana a semana de las últimas 20 semanas'], expect: { logs: 0, tools: ['get_trend'], reply: [/12/] } },
   { id: 'trend-empty', group: 'summary', messages: ['tendencia semanal de viajes'], expect: { logs: 0, tools: ['get_trend'], reply: [NONE_ES], replyNot: [ENGLISH] } },
   // Not covered: the reply says so and never shows recent weeks in its place. By day isn't a trend: `get_spending_days` may answer.
@@ -145,7 +145,7 @@ export const AGENT_CASES: AgentCase[] = [
   // Follow-ups after a trend. History is text only, so the model has to work out from it that a trend is still meant.
   { id: 'trend-then-category', group: 'multi_turn', messages: ['¿cómo voy semana a semana?', TREND_ES, '¿y en comida?'], expect: { logs: 0, tools: ['get_trend'], toolInput: { get_trend: { categories: ['Food'] } }, reply: [totalText('2026-11-09', '2026-11-15', { categories: ['Food'] })], replyNot: [ENGLISH] } },
   { id: 'trend-then-category-en', group: 'multi_turn', messages: ['show me my weekly spending trend', TREND_EN, 'and transport?'], expect: { logs: 0, tools: ['get_trend'], toolInput: { get_trend: { categories: ['Transport'] } }, reply: [totalText('2026-11-23', '2026-11-29', { categories: ['Transport'] })] } },
-  { id: 'trend-then-weeks', group: 'multi_turn', messages: ['¿cómo voy semana a semana?', TREND_ES, '¿y en las últimas 4?'], expect: { logs: 0, tools: ['get_trend'], toolInput: { get_trend: { weeks: 4 } } } },
+  { id: 'trend-then-weeks', group: 'multi_turn', messages: ['¿cómo voy semana a semana?', TREND_ES, '¿y en las últimas 4?'], expect: { logs: 0, tools: ['get_trend'], toolInput: { get_trend: { count: 4 } } } },
   { id: 'trend-then-past-month', group: 'multi_turn', messages: ['¿cómo voy semana a semana?', TREND_ES, '¿y en octubre?'], expect: { logs: 0, replyNot: [totalText('2026-11-23', '2026-11-29'), totalText('2026-11-16', '2026-11-22'), totalText('2026-11-09', '2026-11-15')] } },
   { id: 'trend-then-total', group: 'multi_turn', messages: ['¿cómo voy semana a semana?', TREND_ES, '¿y cuánto llevo este mes en total?'], expect: { logs: 0, tools: ['get_summary'], toolsNot: ['get_trend'], reply: [totalText('2026-12-01', '2026-12-01')] } },
   { id: 'trend-not-compare', group: 'summary', messages: ['compara esta semana con la pasada'], expect: { logs: 0, tools: ['get_summary'], toolsNot: ['get_trend'] } },
@@ -153,9 +153,9 @@ export const AGENT_CASES: AgentCase[] = [
 
   // Monthly trend. The current month is only December 1st; the highest finished one is November.
   { id: 'trend-monthly', group: 'summary', messages: ['show me my monthly spending trend'], expect: { logs: 0, tools: ['get_trend'], toolInput: { get_trend: { step: 'month' } }, reply: [totalText(...NOV), totalText('2026-12-01', '2026-12-01')], replyNot: [SPANISH] } },
-  { id: 'months-es', group: 'summary', messages: ['¿cómo van mis gastos mes a mes?'], expect: { logs: 0, tools: ['get_trend'], toolInput: { get_trend: { step: 'month', months: null } }, reply: [totalText(...NOV), totalText('2026-12-01', '2026-12-01')], replyNot: [ENGLISH] } },
+  { id: 'months-es', group: 'summary', messages: ['¿cómo van mis gastos mes a mes?'], expect: { logs: 0, tools: ['get_trend'], toolInput: { get_trend: { step: 'month', count: null } }, reply: [totalText(...NOV), totalText('2026-12-01', '2026-12-01')], replyNot: [ENGLISH] } },
   { id: 'months-category', group: 'summary', messages: ['comida mes a mes'], expect: { logs: 0, tools: ['get_trend'], toolInput: { get_trend: { step: 'month', categories: ['Food'] } }, reply: [totalText(...NOV, { categories: ['Food'] })], replyNot: [ENGLISH] } },
-  { id: 'months-last-3', group: 'summary', messages: ['mis gastos por mes de los últimos 3 meses'], expect: { logs: 0, tools: ['get_trend'], toolInput: { get_trend: { step: 'month', months: 3 } }, reply: [totalText(...NOV)] } },
+  { id: 'months-last-3', group: 'summary', messages: ['mis gastos por mes de los últimos 3 meses'], expect: { logs: 0, tools: ['get_trend'], toolInput: { get_trend: { step: 'month' } }, reply: [totalText('2026-10-01', '2026-12-01'), totalText(...NOV)] } },
   { id: 'months-past-year', group: 'summary', messages: ['¿cómo gasté mes a mes en 2024?'], expect: { logs: 0, replyNot: [totalText(...NOV), totalText(...OCT)] } },
 
   // How the user pays. November: Credit has the most.
