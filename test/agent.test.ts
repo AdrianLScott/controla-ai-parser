@@ -288,7 +288,7 @@ describe('createControlaAgent', () => {
     expect(JSON.stringify(s.prompts[1])).not.toContain('Nothing was saved');
   });
 
-  it('reads totals only after a save from the same step is stored', async () => {
+  it.each(['save first', 'total first'])('reads totals only after a save from the same step is stored (%s)', async (listed) => {
     const order: string[] = [];
     const base = fakeTools();
     const tools = fakeTools({
@@ -303,7 +303,7 @@ describe('createControlaAgent', () => {
       },
     });
     const step = [{ tool: 'log_expense', input: { text: 'uber 90' } }, { tool: 'get_summary', input: { period: PERIOD, categories: null, payment_methods: null } }];
-    await run([step, 'ok'], 'uber 90', tools);
+    await run([listed === 'save first' ? step : [...step].reverse(), 'ok'], 'uber 90', tools);
     expect(order).toEqual(['saved', 'read']);
   });
 

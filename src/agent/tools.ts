@@ -582,8 +582,12 @@ export function createAgentTools({ impl, gate, today, latestUserText, onError }:
   const guard = async <T>(name: string, signal: AbortSignal | undefined, run: () => Promise<T>): Promise<T | ToolError> => {
     if (signal?.aborted) return fail('aborted');
     try {
-      // The model may ask for a total in the same step as a save: read after it, or the new expense would be missing.
-      if (name !== 'log_expense') await Promise.allSettled(saves);
+      // The model may ask for a total in the same step as a save: read after it, or the new expense would be missing. A step's tools
+      // all start in the same tick, so waiting one first lets a save the model listed after this read register.
+      if (name !== 'log_expense') {
+        await new Promise((r) => setTimeout(r));
+        await Promise.allSettled(saves);
+      }
       return await run();
     } catch (e) {
       if (signal?.aborted) return fail('aborted');
