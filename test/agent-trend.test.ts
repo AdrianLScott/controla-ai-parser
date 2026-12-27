@@ -129,11 +129,14 @@ describe('get_trend model view', () => {
     }
   });
 
-  it('accepts the filter\'s own name as the item, and nothing else', async () => {
+  it('reads a category or payment method named as the item, and nothing else', async () => {
     expect((await run([1, 2], { named_item: 'comida', categories: ['Food'] })).output.weeks).toHaveLength(2);
     expect((await run([1, 2], { named_item: 'mis gastos' })).output.weeks).toHaveLength(2);
-    // Without the filter, or for one kind of food, the numbers would be about something else.
-    for (const input of [{ named_item: 'comida' }, { named_item: 'tacos', categories: ['Food'] }]) expect((await run([1, 2], input)).output.error).toBe('trend_not_covered');
+    // Named but not filtered: it becomes the filter.
+    expect((await run([1, 2], { named_item: 'en comida' })).output.applied.categories).toEqual(['Food']);
+    expect((await run([1, 2], { named_item: 'tarjeta' })).output.applied.payment_methods).toEqual(['Credit', 'Debit']);
+    // One kind of food, or a category other than the filter: the numbers would be about something else.
+    for (const input of [{ named_item: 'viajes', categories: ['Food'] }, { named_item: 'tacos' }, { named_item: 'tacos', categories: ['Food'] }]) expect((await run([1, 2], input)).output.error).toBe('trend_not_covered');
   });
 
   it('takes the number from named_period when count is missing', async () => {
