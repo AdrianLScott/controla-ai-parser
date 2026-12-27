@@ -578,9 +578,12 @@ function every(spans: Week[], totals: TrendTotals[]): TrendTotals[] {
 }
 
 export function createAgentTools({ impl, gate, today, latestUserText, onError }: ToolsContext) {
+  const saves: Promise<unknown>[] = [];
   const guard = async <T>(name: string, signal: AbortSignal | undefined, run: () => Promise<T>): Promise<T | ToolError> => {
     if (signal?.aborted) return fail('aborted');
     try {
+      // The model may ask for a total in the same step as a save: read after it, or the new expense would be missing.
+      if (name !== 'log_expense') await Promise.allSettled(saves);
       return await run();
     } catch (e) {
       if (signal?.aborted) return fail('aborted');
@@ -604,7 +607,7 @@ export function createAgentTools({ impl, gate, today, latestUserText, onError }:
         // user didn't say in this message, or more expenses than amounts they said.
         const check = gate.check(text);
         if (!check.ok) return fail(check.rejected);
-        return guard('log_expense', abortSignal, async (): Promise<LogExpenseResult | ToolError> => {
+        const save = guard('log_expense', abortSignal, async (): Promise<LogExpenseResult | ToolError> => {
           const parsed = await impl.parseExpense(text, { abortSignal });
           if (parsed.status === 'not_saved') return parsed;
           if (!check.confirm(parsed.expense.amount)) return fail('not_from_user');
@@ -618,6 +621,8 @@ export function createAgentTools({ impl, gate, today, latestUserText, onError }:
             throw e;
           }
         });
+        saves.push(save);
+        return save;
       },
       toModelOutput: ({ output }) => {
         if (isError(output)) return json(output);

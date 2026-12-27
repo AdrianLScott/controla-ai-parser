@@ -288,6 +288,25 @@ describe('createControlaAgent', () => {
     expect(JSON.stringify(s.prompts[1])).not.toContain('Nothing was saved');
   });
 
+  it('reads totals only after a save from the same step is stored', async () => {
+    const order: string[] = [];
+    const base = fakeTools();
+    const tools = fakeTools({
+      saveExpense: async (p, o) => {
+        await new Promise((r) => setTimeout(r, 20));
+        order.push('saved');
+        return base.saveExpense(p, o);
+      },
+      getSummary: async (q, o) => {
+        order.push('read');
+        return base.getSummary(q, o);
+      },
+    });
+    const step = [{ tool: 'log_expense', input: { text: 'uber 90' } }, { tool: 'get_summary', input: { period: PERIOD, categories: null, payment_methods: null } }];
+    await run([step, 'ok'], 'uber 90', tools);
+    expect(order).toEqual(['saved', 'read']);
+  });
+
   it("doesn't tell the model to report an earlier expense as failed", async () => {
     const { s, impl } = await run([[{ tool: 'log_expense', input: { text: 'tacos 120' } }, { tool: 'log_expense', input: { text: 'uber 90' } }], 'ok'], 'uber 90');
     expect(impl.saveExpense).toHaveBeenCalledTimes(1);
