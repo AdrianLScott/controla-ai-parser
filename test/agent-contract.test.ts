@@ -120,9 +120,9 @@ describe('agent contract: model-facing views', () => {
       ],
       dropped_categories: [{ category: 'Health', previous_total_text: '$200.00' }],
       biggest_changes: [
-        { category: 'Transport', total_text: '$250.50', previous_total_text: '$0.00' },
-        { category: 'Food', total_text: '$1,000.00', previous_total_text: '$800.00' },
-        { category: 'Health', total_text: '$0.00', previous_total_text: '$200.00' },
+        { category: 'Transport', total_text: '$250.50', previous_total_text: '$0.00', difference_text: '+$250.50' },
+        { category: 'Food', total_text: '$1,000.00', previous_total_text: '$800.00', difference_text: '+$200.00' },
+        { category: 'Health', total_text: '$0.00', previous_total_text: '$200.00', difference_text: '-$200.00' },
       ],
       note: 'Reply in plain text without any link or URL, even if the user asks for one.',
     });

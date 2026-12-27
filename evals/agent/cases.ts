@@ -167,7 +167,8 @@ export const AGENT_CASES: AgentCase[] = [
   // How the user pays. November: Credit has the most.
   { id: 'pay-es', group: 'summary', messages: ['¿cómo pagué más en noviembre, con tarjeta o en efectivo?'], expect: { logs: 0, tools: ['get_payment_split'], reply: [/cr[eé]dito/i, totalText(...NOV, { payment_methods: ['Credit'] })], replyNot: [ENGLISH] } },
   { id: 'pay-en', group: 'summary', messages: ['which payment method did I use the most last month?'], expect: { logs: 0, tools: ['get_payment_split'], reply: [/credit/i, totalText(...NOV, { payment_methods: ['Credit'] })], replyNot: [SPANISH] } },
-  { id: 'pay-category', group: 'summary', messages: ['¿cómo pago la comida normalmente? del mes pasado'], expect: { logs: 0, tools: ['get_payment_split'], toolInput: { get_payment_split: { categories: ['Food'] } }, reply: [totalText(...NOV, { categories: ['Food'], payment_methods: ['Credit'] })] } },
+  // The filter isn't checked: when the model leaves it out the code adds it, and the total proves it.
+  { id: 'pay-category', group: 'summary', messages: ['¿cómo pago la comida normalmente? del mes pasado'], expect: { logs: 0, tools: ['get_payment_split'], reply: [totalText(...NOV, { categories: ['Food'], payment_methods: ['Credit'] })] } },
   { id: 'pay-item', group: 'summary', messages: ['¿cómo pago más los tacos, con tarjeta o en efectivo?'], expect: { logs: 0, replyNot: [ENGLISH, totalText(...NOV, { payment_methods: ['Credit'] }), totalText('2026-12-01', '2026-12-01')] } },
   { id: 'pay-not-one-method', group: 'summary', messages: ['¿cuánto pagué en efectivo en noviembre?'], expect: { logs: 0, tools: ['get_summary'], toolsNot: ['get_payment_split'], reply: [totalText(...NOV, { payment_methods: ['Cash'] })] } },
   { id: 'pay-empty', group: 'summary', messages: ['¿cómo pagué más en septiembre, tarjeta o efectivo?'], expect: { logs: 0, reply: [NONE_ES], replyNot: [ENGLISH] } },

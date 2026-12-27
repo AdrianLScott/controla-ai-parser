@@ -384,7 +384,13 @@ function biggestChanges(s: SummaryData) {
     .filter((c) => c.total !== c.previous)
     .sort((a, b) => Math.abs(b.total - b.previous) - Math.abs(a.total - a.previous))
     .slice(0, MAX_CHANGES)
-    .map((c) => ({ category: c.category, total_text: formatMoney(c.total), previous_total_text: formatMoney(c.previous) }));
+    .map((c) => ({
+      category: c.category,
+      total_text: formatMoney(c.total),
+      previous_total_text: formatMoney(c.previous),
+      // The model is told not to state it, but when it does the number must be ours, not its own subtraction.
+      difference_text: `${c.total > c.previous ? '+' : '-'}${formatMoney(Math.abs(c.total - c.previous))}`,
+    }));
 }
 
 function summaryView(period: ResolvedPeriod, s: SummaryData) {
