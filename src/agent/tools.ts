@@ -158,7 +158,11 @@ export const LogExpenseInput = z.object({
     ),
 });
 
-export const NothingInput = z.object({});
+export const NothingInput = z.object({
+  reason: z
+    .enum(['not_paid_yet', 'income', 'change_or_delete', 'thanks', 'other_topic'])
+    .describe('not_paid_yet: they are going to pay it later ("voy a pagar", "tengo que pagar", "mañana pago", "I will pay")'),
+});
 
 export const SummaryInput = z.object({ period: PeriodInput, ...Filters });
 
@@ -585,13 +589,15 @@ export function createAgentTools({ impl, gate, today, latestUserText, onError }:
     }
   };
 
+  let logTried = false;
   return {
     log_expense: tool({
       description:
-        'Save one expense the user states in their latest message. Call once per expense. Pass the user\'s own words for it.',
+        'Save one expense the user already made and states in their latest message, never one they are going to pay later. Call once per expense. Pass the user\'s own words for it.',
       inputSchema: LogExpenseInput,
       strict: true,
       execute: async ({ text }, { abortSignal }): Promise<LogExpenseResult | ToolError> => {
+        logTried = true;
         text = text.trim();
         if (!text || text.length > MAX_LOG_TEXT) return fail('invalid_input');
         // The gate runs in code, before and after parsing: whatever the model was told, it can't save an amount the
@@ -767,11 +773,13 @@ export function createAgentTools({ impl, gate, today, latestUserText, onError }:
     // Offered only on the first step of a message with an amount, where a tool call is required (see agent.ts).
     nothing_to_log: tool({
       description:
-        "Only when the user's latest message has a number but neither states an expense to log nor asks about their spending: income, something to pay later, thanks, a change to a saved movement, another topic. Never for an expense, even one identical to an earlier one: that takes log_expense again.",
+        'Use it instead of log_expense, never together with it, when the latest message has a number but no expense already made and no question about their spending: something they are going to pay later ("voy a pagar la luz mañana 300"), income, thanks, a change to a saved movement, another topic. An expense already made always takes log_expense, even one identical to an earlier one.',
       inputSchema: NothingInput,
       strict: true,
-      execute: async () => ({ status: 'nothing_saved' as const }),
-      toModelOutput: ({ output }) => json({ ...output, note: 'Nothing was saved for this message: never say it was. Reply following your instructions.' }),
+      execute: async ({ reason }) => ({ status: 'nothing_saved' as const, reason }),
+      // Called next to log_expense it would contradict the save, so then it only points at that result.
+      toModelOutput: ({ output }) =>
+        json(logTried ? { note: "Ignore this call: log_expense's result says what was saved." } : { ...output, note: 'Nothing was saved for this message: never say it was. Reply following your instructions.' }),
     }),
   };
 }

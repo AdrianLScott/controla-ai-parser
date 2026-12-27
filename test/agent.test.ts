@@ -275,10 +275,17 @@ describe('createControlaAgent', () => {
   });
 
   it('lets a message with an amount and nothing to log reach a reply, without saving', async () => {
-    const { impl, s, outputs } = await run([[{ tool: 'nothing_to_log', input: {} }], 'Por ahora solo registro gastos.'], 'me pagaron 5000');
-    expect(outputs[0]!.output).toEqual({ status: 'nothing_saved' });
+    const { impl, s, outputs } = await run([[{ tool: 'nothing_to_log', input: { reason: 'income' } }], 'Por ahora solo registro gastos.'], 'me pagaron 5000');
+    expect(outputs[0]!.output).toEqual({ status: 'nothing_saved', reason: 'income' });
     expect(JSON.stringify(s.prompts[1])).toContain('Nothing was saved');
     expect(impl.saveExpense).not.toHaveBeenCalled();
+  });
+
+  it('ignores nothing_to_log next to a save, instead of contradicting it', async () => {
+    const calls = [{ tool: 'nothing_to_log', input: { reason: 'other_topic' } }, { tool: 'log_expense', input: { text: 'uber 90' } }];
+    const { s, impl } = await run([calls, 'ok'], 'uber 90');
+    expect(impl.saveExpense).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(s.prompts[1])).not.toContain('Nothing was saved');
   });
 
   it("doesn't tell the model to report an earlier expense as failed", async () => {
