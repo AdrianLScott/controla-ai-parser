@@ -103,7 +103,8 @@ export interface ControlaTools {
 // ─── fixed error codes ───────────────────────────────────────────────────────
 
 const ERROR_HINTS: Record<ToolErrorCode, string> = {
-  not_from_user: 'Not saved: the amount must be one the user stated in their latest message. Ask the user to confirm the expense.',
+  not_from_user:
+    "Not saved again: this amount isn't in the user's latest message. If it came up earlier in the conversation, it was dealt with then: don't mention it, and never say it failed. Only if the latest message states no other expense, ask the user to confirm this one.",
   limit: 'Not saved: no more expenses can be logged for this message.',
   invalid_input: "The text must be the user's words for one expense, 1 to 200 characters.",
   invalid_period: 'The period could not be resolved. Set a preset, or last_days from 1 to 366, or from and to as YYYY-MM-DD with from not after to.',
@@ -156,6 +157,8 @@ export const LogExpenseInput = z.object({
         '"two hundred on groceries with debit" → "two hundred on groceries with debit".',
     ),
 });
+
+export const NothingInput = z.object({});
 
 export const SummaryInput = z.object({ period: PeriodInput, ...Filters });
 
@@ -759,6 +762,16 @@ export function createAgentTools({ impl, gate, today, latestUserText, onError }:
         }));
       },
       toModelOutput: ({ output }) => json(isError(output) ? output : daysView(output)),
+    }),
+
+    // Offered only on the first step of a message with an amount, where a tool call is required (see agent.ts).
+    nothing_to_log: tool({
+      description:
+        "Only when the user's latest message has a number but neither states an expense to log nor asks about their spending: income, something to pay later, thanks, a change to a saved movement, another topic. Never for an expense, even one identical to an earlier one: that takes log_expense again.",
+      inputSchema: NothingInput,
+      strict: true,
+      execute: async () => ({ status: 'nothing_saved' as const }),
+      toModelOutput: ({ output }) => json({ ...output, note: 'Nothing was saved for this message: never say it was. Reply following your instructions.' }),
     }),
   };
 }

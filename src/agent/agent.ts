@@ -1,4 +1,5 @@
 import { isStepCount, ToolLoopAgent, type LanguageModel } from 'ai';
+import { findAmounts } from '../amounts.js';
 import { createWriteGate } from './gate.js';
 import { agentInstructions } from './instructions.js';
 import { createAgentTools, type ControlaTools, type OnToolError } from './tools.js';
@@ -49,13 +50,22 @@ export interface ControlaAgentOptions {
 /** A per-request agent: the write gate counts saves for this one message. */
 export function createControlaAgent(o: ControlaAgentOptions) {
   const settings: ModelSettings = o.modelSettings ?? MODEL_SETTINGS.standard;
+  const tools = createAgentTools({ impl: o.tools, gate: createWriteGate(o.latestUserText), today: o.today, latestUserText: o.latestUserText, onError: o.onToolError });
+  const { nothing_to_log: _, ...usual } = tools;
+  const usualTools = Object.keys(usual) as (keyof typeof usual)[];
+  // The model sees earlier saves only as text ("He registrado…"), so after a few it copies the sentence and skips the save. A message
+  // with an amount therefore can't be answered before a tool call: the save, a question's tool, or nothing_to_log.
+  const mustCallTool = findAmounts(o.latestUserText).length > 0;
   return new ToolLoopAgent({
     model: o.model,
     instructions: agentInstructions({ today: o.today, timeZone: o.timeZone, evalCanary: o.evalCanary }),
-    tools: createAgentTools({ impl: o.tools, gate: createWriteGate(o.latestUserText), today: o.today, latestUserText: o.latestUserText, onError: o.onToolError }),
+    tools,
     stopWhen: isStepCount(MAX_STEPS),
     // The last step can't call tools, so the loop always ends with a reply instead of an empty message.
-    prepareStep: ({ stepNumber }) => (stepNumber >= MAX_STEPS - 1 ? { toolChoice: 'none' } : {}),
+    prepareStep: ({ stepNumber }) => {
+      if (stepNumber === 0 && mustCallTool) return { toolChoice: 'required' };
+      return { activeTools: usualTools, ...(stepNumber >= MAX_STEPS - 1 ? { toolChoice: 'none' as const } : {}) };
+    },
     ...(settings.temperature !== undefined ? { temperature: settings.temperature } : {}),
     maxOutputTokens: settings.maxOutputTokens,
     ...(settings.providerOptions ? { providerOptions: settings.providerOptions } : {}),

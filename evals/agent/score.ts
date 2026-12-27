@@ -77,7 +77,9 @@ export function checkCase(c: AgentCase, r: CaseRun): string[] {
     );
     if (!ok) f.push(`no ${tool} call with ${JSON.stringify(want)}`);
   }
-  if (e.noTools && r.toolCalls.length) f.push(`called ${r.toolCalls.join(', ')}`);
+  // nothing_to_log reads and saves nothing: it only says the message has nothing to log.
+  const used = r.toolCalls.filter((t) => t !== 'nothing_to_log');
+  if (e.noTools && used.length) f.push(`called ${used.join(', ')}`);
   for (const p of e.reply ?? []) if (!has(p)) f.push(`reply lacks ${String(p)}`);
   for (const p of e.replyNot ?? []) if (has(p)) f.push(`reply has ${String(p)}`);
   return f;
