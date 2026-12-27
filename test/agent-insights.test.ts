@@ -44,6 +44,23 @@ describe('pace', () => {
   });
 });
 
+describe('a category the user named and the model dropped', () => {
+  const categoriesFor = async (latestUserText: string) => {
+    const impl = { getPace: async ({ windows }) => windows.map((w) => ({ ...w, total: 0, count: 0 })) } as Partial<ControlaTools> as ControlaTools;
+    const tool = createAgentTools({ impl, gate: createWriteGate(''), today: '2026-12-10', latestUserText }).get_month_pace as unknown as { execute: (i: unknown, o: object) => Promise<any> };
+    return (await tool.execute(ASKED, {})).applied.categories;
+  };
+
+  it('becomes the filter', async () => {
+    expect(await categoriesFor('¿Voy bien en viajes este mes?')).toEqual(['Travel']);
+    expect(await categoriesFor('am I on track on food and in transport?')).toEqual(['Food', 'Transport']);
+  });
+
+  it('is not guessed from a loose word, "other", or an exclusion', async () => {
+    for (const text of ['¿voy bien este mes?', '¿cómo van mis compras?', 'compared to spending in other months', '¿voy bien sin contar lo que gasté en comida?']) expect(await categoriesFor(text)).toBeNull();
+  });
+});
+
 describe('spending days', () => {
   const spent = (...xs: [string, number][]) => xs.map(([date, total]) => ({ date, total, count: 1 }));
 

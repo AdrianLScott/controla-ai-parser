@@ -234,14 +234,27 @@ const namedBy = <T extends Category | PaymentMethod>(all: readonly T[], item: st
   filterOrNull(all.filter((f) => !namesOnly(item, GENERIC_ITEM) && namesOnly(item, new Set([...GENERIC_ITEM, ...words(FILTER_WORDS[f])]))));
 
 /**
- * The filters to use, or undefined when the tool can't answer what was asked: another period, or a thing that isn't a
- * category or payment method. A category the model named but didn't put in the filter becomes the filter.
+ * Categories the user's message asks about ("en viajes", "on food"). Only after a preposition, because "compras" alone also
+ * means any purchase, and never Other ("in other months") or a message that leaves something out ("all but food").
  */
-function covered(input: AskedIn, recent: keyof typeof RECENT_WORDS, today: string): FiltersOut | undefined {
+function saidCategories(said: string | undefined): Category[] | null {
+  const found = said?.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]+/g) ?? [];
+  if (found.some((w) => /^(sin|menos|excepto|salvo|no|not|without|except|but)$/.test(w))) return null;
+  const about = (names: Set<string>) => found.some((w, i) => names.has(w) && /^(en|in|on)$/.test(found[i - 1] ?? ''));
+  return filterOrNull(CATEGORIES.filter((c) => c !== 'Other' && about(words(FILTER_WORDS[c]))));
+}
+
+/**
+ * The filters to use, or undefined when the tool can't answer what was asked: another period, or a thing that isn't a
+ * category or payment method. A category the model or the user named but that isn't in the filter becomes the filter: without it,
+ * the reply gave the total of all spending as if it were that category's.
+ */
+function covered(input: AskedIn, recent: keyof typeof RECENT_WORDS, today: string, said?: string): FiltersOut | undefined {
   // The current month by its name ("diciembre") is still this month.
   const isNow = recent === 'this_month' && monthNamed(input.named_period, today) === today.slice(0, 7);
   if (given(input.named_period) && !isNow && !namesOnly(input.named_period!, RECENT_WORDS[recent])) return undefined;
-  const filters = filtersOf(input);
+  const asked = filtersOf(input);
+  const filters = { ...asked, categories: asked.categories ?? saidCategories(said) };
   if (!given(input.named_item)) return filters;
   const item = input.named_item!;
   const used = [...(filters.categories ?? []), ...(filters.payment_methods ?? [])].flatMap((f) => [...words(FILTER_WORDS[f])]);
@@ -254,9 +267,9 @@ function covered(input: AskedIn, recent: keyof typeof RECENT_WORDS, today: strin
 const PAYMENT_WORDS = new Set([...PAYMENT_METHODS.flatMap((m) => [...words(FILTER_WORDS[m])]), ...words('o or y and metodo metodos forma formas pago pagos payment payments method methods')]);
 
 /** The categories of a payment split, or undefined for a thing that isn't one. The methods compared are not the item. */
-function coveredPayments({ named_item, categories }: z.infer<typeof PaymentsInput>, today: string): { categories: Category[] | null } | undefined {
+function coveredPayments({ named_item, categories }: z.infer<typeof PaymentsInput>, today: string, said?: string): { categories: Category[] | null } | undefined {
   const item = given(named_item) ? named_item!.split(/[\s,]+/).filter((w) => !w || !namesOnly(w, PAYMENT_WORDS)).join(' ') : null;
-  return covered({ named_period: null, named_item: item, categories, payment_methods: null }, 'month', today);
+  return covered({ named_period: null, named_item: item, categories, payment_methods: null }, 'month', today, said);
 }
 
 const MONTHS = ['enero january', 'febrero february', 'marzo march', 'abril april', 'mayo may', 'junio june', 'julio july', 'agosto august', 'septiembre setiembre september', 'octubre october', 'noviembre november', 'diciembre december'].map(words);
@@ -288,7 +301,7 @@ interface TrendWindow {
 /** What a trend shows; undefined when it can't show what was asked. */
 function trendWindow(input: z.infer<typeof TrendInput>, today: string, said?: string): TrendWindow | undefined {
   const thisYear = input.step === 'month' && isThisYear(input.named_period);
-  const filters = input.step === 'day' ? undefined : covered(thisYear ? { ...input, named_period: null } : input, input.step, today);
+  const filters = input.step === 'day' ? undefined : covered(thisYear ? { ...input, named_period: null } : input, input.step, today, said);
   if (!filters) return undefined;
   if (thisYear) return { unit: 'month', asked: null, spans: resolveThisYear(today), filters };
   // The model sometimes makes up a number ("the last 4 weeks"): only one the user wrote counts.
@@ -450,8 +463,12 @@ function trendView(unit: Unit, asked: number | null, spans: TrendWeek[]) {
 
 const LANGUAGE_NOTE = "Write in the language of the user's latest message.";
 
+/** What the numbers are about, so a total is never given as one category's. */
+const aboutText = (a: { categories: Category[] | null; payment_methods: PaymentMethod[] | null }) => [...(a.categories ?? []), ...(a.payment_methods ?? [])].join(', ') || 'all spending';
+
 function paymentsView(o: PaymentsOutput) {
   return {
+    about: aboutText(o.applied),
     period_text: periodText(o.period),
     total_text: formatMoney(o.total),
     count_text: countText(o.count),
@@ -468,6 +485,7 @@ function paymentsView(o: PaymentsOutput) {
 function paceView(o: PaceOutput) {
   const typical = o.typical_total;
   return {
+    about: aboutText(o.applied),
     period_text: periodText(o.period),
     total_text: formatMoney(o.total),
     count_text: countText(o.count),
@@ -493,6 +511,7 @@ function daysView(o: DaysOutput) {
   const view = (w: DaysOutput['weekdays'][number]) => ({ weekday: WEEKDAY_NAMES[w.weekday - 1], average_text: formatMoney(w.average) });
   const top = o.days.reduce((a, b) => (b.total > a.total ? b : a));
   return {
+    about: aboutText(o.applied),
     period_text: periodText({ from: o.days[0]!.date, to: o.days[o.days.length - 1]!.date }),
     total_text: formatMoney(o.days.reduce((n, d) => n + d.total, 0)),
     count_text: countText(o.days.reduce((n, d) => n + d.count, 0)),
@@ -507,7 +526,7 @@ export interface ToolsContext {
   impl: ControlaTools;
   gate: WriteGate;
   today: string;
-  /** The user's latest message: a trend only takes a number of weeks or months from it. Not checked when absent. */
+  /** The user's latest message: a trend only takes a number of weeks or months from it, and a category it names is never dropped. */
   latestUserText?: string;
   onError?: OnToolError;
 }
@@ -671,7 +690,7 @@ export function createAgentTools({ impl, gate, today, latestUserText, onError }:
         const month = monthNamed(input.named_period, today);
         const period = month ? resolvePeriod({ month }, today) : resolve(input.period, today);
         if (!period) return fail('invalid_period');
-        const filters = coveredPayments(input, today);
+        const filters = coveredPayments(input, today, latestUserText);
         if (!filters) return fail('payments_not_covered');
         const { categories } = filters;
         return guard('get_payment_split', abortSignal, async () => {
@@ -694,7 +713,7 @@ export function createAgentTools({ impl, gate, today, latestUserText, onError }:
       inputSchema: PaceInput,
       strict: true,
       execute: async (input, { abortSignal }): Promise<PaceOutput | ToolError> => {
-        const filters = covered(input, 'this_month', today);
+        const filters = covered(input, 'this_month', today, latestUserText);
         if (!filters) return fail('pace_not_covered');
         const windows = resolvePace(today);
         return guard('get_month_pace', abortSignal, async () => ({
@@ -711,7 +730,7 @@ export function createAgentTools({ impl, gate, today, latestUserText, onError }:
       inputSchema: DaysInput,
       strict: true,
       execute: async (input, { abortSignal }): Promise<DaysOutput | ToolError> => {
-        const filters = covered(input, 'week', today);
+        const filters = covered(input, 'week', today, latestUserText);
         if (!filters) return fail('days_not_covered');
         const from = resolveWeeks(today, DAYS_WEEKS)[0]!.from;
         return guard('get_spending_days', abortSignal, async () => ({
