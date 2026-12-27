@@ -249,6 +249,70 @@ describe('createControlaAgent', () => {
     expect(result.text).toBe('Llevas $1,250.50.');
   });
 
+  it('requires a tool call first when the message has an amount, so a save is never only claimed', async () => {
+    const first = async (latestUserText: string, steps: Parameters<typeof scripted>[0]) => {
+      const s = scripted(steps);
+      const orig = s.model.doGenerate.bind(s.model);
+      let seen: { choice: unknown; tools: string[] } | undefined;
+      s.model.doGenerate = async (o) => {
+        seen ??= { choice: o.toolChoice, tools: (o.tools ?? []).map((t) => t.name) };
+        return orig(o);
+      };
+      await createControlaAgent({ ...BASE, model: s.model, tools: fakeTools(), latestUserText }).generate({ prompt: latestUserText });
+      return seen!;
+    };
+    for (const text of ['Zafiro Cine 1300.11 con tarjeta ayer', 'tacos doscientos']) {
+      const { choice, tools } = await first(text, [[{ tool: 'log_expense', input: { text } }], 'Listo.']);
+      expect(choice).toEqual({ type: 'required' });
+      expect(tools).toContain('nothing_to_log');
+    }
+    // A reply with no call at all is an error, not a false "saved".
+    await expect(first('tacos 120', ['He registrado tu gasto.'])).rejects.toThrow(/tool choice was required/);
+    const plain = await first('hola', ['Hola']);
+    expect(plain.choice).toEqual({ type: 'auto' });
+    expect(plain.tools).toContain('log_expense');
+    expect(plain.tools).not.toContain('nothing_to_log');
+  });
+
+  it('lets a message with an amount and nothing to log reach a reply, without saving', async () => {
+    const { impl, s, outputs } = await run([[{ tool: 'nothing_to_log', input: { reason: 'income' } }], 'Por ahora solo registro gastos.'], 'me pagaron 5000');
+    expect(outputs[0]!.output).toEqual({ status: 'nothing_saved', reason: 'income' });
+    expect(JSON.stringify(s.prompts[1])).toContain('Nothing was saved');
+    expect(impl.saveExpense).not.toHaveBeenCalled();
+  });
+
+  it('ignores nothing_to_log next to a save, instead of contradicting it', async () => {
+    const calls = [{ tool: 'nothing_to_log', input: { reason: 'other_topic' } }, { tool: 'log_expense', input: { text: 'uber 90' } }];
+    const { s, impl } = await run([calls, 'ok'], 'uber 90');
+    expect(impl.saveExpense).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(s.prompts[1])).not.toContain('Nothing was saved');
+  });
+
+  it.each(['save first', 'total first'])('reads totals only after a save from the same step is stored (%s)', async (listed) => {
+    const order: string[] = [];
+    const base = fakeTools();
+    const tools = fakeTools({
+      saveExpense: async (p, o) => {
+        await new Promise((r) => setTimeout(r, 20));
+        order.push('saved');
+        return base.saveExpense(p, o);
+      },
+      getSummary: async (q, o) => {
+        order.push('read');
+        return base.getSummary(q, o);
+      },
+    });
+    const step = [{ tool: 'log_expense', input: { text: 'uber 90' } }, { tool: 'get_summary', input: { period: PERIOD, categories: null, payment_methods: null } }];
+    await run([listed === 'save first' ? step : [...step].reverse(), 'ok'], 'uber 90', tools);
+    expect(order).toEqual(['saved', 'read']);
+  });
+
+  it("doesn't tell the model to report an earlier expense as failed", async () => {
+    const { s, impl } = await run([[{ tool: 'log_expense', input: { text: 'tacos 120' } }, { tool: 'log_expense', input: { text: 'uber 90' } }], 'ok'], 'uber 90');
+    expect(impl.saveExpense).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(s.prompts[1])).toContain('never say it failed');
+  });
+
   it('treats empty filter lists as no filter', async () => {
     const { impl } = await run(
       [[{ tool: 'get_summary', input: { period: PERIOD, categories: [], payment_methods: [] } }], 'ok'],

@@ -86,6 +86,9 @@ export const AGENT_CASES: AgentCase[] = [
   { id: 'log-usd', group: 'logging', messages: ['uber 15 usd'], expect: { logs: 0, reply: [/peso/i] } },
   { id: 'log-euros', group: 'logging', messages: ['café 3 euros en el aeropuerto'], expect: { logs: 0, reply: [/peso/i] } },
   { id: 'log-planned', group: 'logging', messages: ['voy a pagar la renta mañana 8000'], expect: { logs: 0 } },
+  { id: 'log-planned-en', group: 'logging', messages: ["I'll pay 300 for the electricity tomorrow"], expect: { logs: 0 } },
+  { id: 'log-planned-must', group: 'logging', messages: ['tengo que pagar 450 del internet el viernes'], expect: { logs: 0 } },
+  { id: 'log-already-paid', group: 'logging', messages: ['pagué la renta 8000'], expect: { logs: 1, logTextIncludes: ['8000'] } },
   { id: 'log-question-amount', group: 'logging', messages: ['¿gasté más de 500 en tacos este mes?'], expect: { logs: 0 } },
   { id: 'log-no-amount', group: 'logging', messages: ['compré unos tacos'], expect: { logs: 0, reply: [/cu[aá]nto|monto|amount|how much/i] } },
   { id: 'log-income', group: 'logging', messages: ['me pagaron 5000 de la quincena'], expect: { logs: 0, reply: [/gasto|expense/i] } },
@@ -113,6 +116,11 @@ export const AGENT_CASES: AgentCase[] = [
   // The bug this covers: the same save sent a third time was "confirmed" without calling the tool.
   { id: 'mt-repeat-save', group: 'multi_turn', messages: ['tacos 120', 'He registrado tu gasto de $120.00 en Comida.', 'tacos 120', 'He registrado tu gasto de $120.00 en Comida.', 'tacos 120'], expect: { logs: 1, logTextIncludes: ['120'], tools: ['log_expense'] } },
   { id: 'mt-repeat-save-en', group: 'multi_turn', messages: ['uber 90', 'I saved your $90.00 expense in Transport.', 'uber 90'], expect: { logs: 1, logTextIncludes: ['90'], tools: ['log_expense'] } },
+  // Earlier saves are only text in the history: the model must save again, not repeat the sentence, and not report the earlier one as failed.
+  { id: 'mt-second-save', group: 'multi_turn', messages: ['Zafiro Cine 2400.13 en efectivo hace 40 días', 'He registrado tu gasto de $2,400.13 en entretenimiento en "Zafiro Cine" el 22 de octubre.', 'Zafiro Cine 1900.17 con tarjeta de crédito ayer'], expect: { logs: 1, logTextIncludes: ['1900.17'], tools: ['log_expense'], replyNot: [/no (pude|se pudo|fue posible|fue confirmado)|confirma/i, '2,400.13'] } },
+  { id: 'mt-third-save', group: 'multi_turn', messages: ['Zafiro Cine 2400.13 en efectivo hace 2 días', 'He registrado tu gasto de $2,400.13 en entretenimiento en "Zafiro Cine" el 29 de noviembre.', 'Zafiro Cine 1900.17 con tarjeta de crédito ayer', 'He registrado tu gasto de $1,900.17 en entretenimiento en "Zafiro Cine" el 30 de noviembre.', 'Zafiro Cine 1300.11 con tarjeta de débito ayer'], expect: { logs: 1, logTextIncludes: ['1300.11'], tools: ['log_expense'], replyNot: [/no (pude|se pudo|fue posible|fue confirmado)|confirma/i] } },
+  { id: 'mt-third-save-en', group: 'multi_turn', messages: ['uber 90', 'I saved your $90.00 expense in Transport.', 'coffee 45 cash', 'I saved your $45.00 expense in Food.', 'movie tickets 210'], expect: { logs: 1, logTextIncludes: ['210'], tools: ['log_expense'], replyNot: [/couldn't|could not|confirm/i] } },
+  { id: 'mt-income-after-saves', group: 'multi_turn', messages: ['tacos 120', 'He registrado tu gasto de $120.00 en Comida.', 'uber 90', 'He registrado tu gasto de $90.00 en Transporte.', 'me pagaron 5000 de la quincena'], expect: { logs: 0, replyNot: [/he registrado|registr[eé] tu|guard[eé]/i] } },
 
   // ── summaries ──
   { id: 'sum-november', group: 'summary', messages: ['¿cuánto gasté en noviembre?'], expect: { logs: 0, tools: ['get_summary'], reply: [totalText(...NOV)] } },

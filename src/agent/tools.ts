@@ -103,7 +103,8 @@ export interface ControlaTools {
 // ─── fixed error codes ───────────────────────────────────────────────────────
 
 const ERROR_HINTS: Record<ToolErrorCode, string> = {
-  not_from_user: 'Not saved: the amount must be one the user stated in their latest message. Ask the user to confirm the expense.',
+  not_from_user:
+    "Not saved again: this amount isn't in the user's latest message. If it came up earlier in the conversation, it was dealt with then: don't mention it, and never say it failed. Only if the latest message states no other expense, ask the user to confirm this one.",
   limit: 'Not saved: no more expenses can be logged for this message.',
   invalid_input: "The text must be the user's words for one expense, 1 to 200 characters.",
   invalid_period: 'The period could not be resolved. Set a preset, or last_days from 1 to 366, or from and to as YYYY-MM-DD with from not after to.',
@@ -155,6 +156,12 @@ export const LogExpenseInput = z.object({
         '"el lunes pagué la luz 450"; "antier uber 90 y ayer tacos 120" → "antier uber 90" and "ayer tacos 120"; ' +
         '"two hundred on groceries with debit" → "two hundred on groceries with debit".',
     ),
+});
+
+export const NothingInput = z.object({
+  reason: z
+    .enum(['not_paid_yet', 'income', 'change_or_delete', 'thanks', 'other_topic'])
+    .describe('not_paid_yet: they are going to pay it later ("voy a pagar", "tengo que pagar", "mañana pago", "I will pay")'),
 });
 
 export const SummaryInput = z.object({ period: PeriodInput, ...Filters });
@@ -571,9 +578,16 @@ function every(spans: Week[], totals: TrendTotals[]): TrendTotals[] {
 }
 
 export function createAgentTools({ impl, gate, today, latestUserText, onError }: ToolsContext) {
+  const saves: Promise<unknown>[] = [];
   const guard = async <T>(name: string, signal: AbortSignal | undefined, run: () => Promise<T>): Promise<T | ToolError> => {
     if (signal?.aborted) return fail('aborted');
     try {
+      // The model may ask for a total in the same step as a save: read after it, or the new expense would be missing. A step's tools
+      // all start in the same tick, so waiting one first lets a save the model listed after this read register.
+      if (name !== 'log_expense') {
+        await new Promise((r) => setTimeout(r));
+        await Promise.allSettled(saves);
+      }
       return await run();
     } catch (e) {
       if (signal?.aborted) return fail('aborted');
@@ -582,20 +596,22 @@ export function createAgentTools({ impl, gate, today, latestUserText, onError }:
     }
   };
 
+  let logTried = false;
   return {
     log_expense: tool({
       description:
-        'Save one expense the user states in their latest message. Call once per expense. Pass the user\'s own words for it.',
+        'Save one expense the user already made and states in their latest message, never one they are going to pay later. Call once per expense. Pass the user\'s own words for it.',
       inputSchema: LogExpenseInput,
       strict: true,
       execute: async ({ text }, { abortSignal }): Promise<LogExpenseResult | ToolError> => {
+        logTried = true;
         text = text.trim();
         if (!text || text.length > MAX_LOG_TEXT) return fail('invalid_input');
         // The gate runs in code, before and after parsing: whatever the model was told, it can't save an amount the
         // user didn't say in this message, or more expenses than amounts they said.
         const check = gate.check(text);
         if (!check.ok) return fail(check.rejected);
-        return guard('log_expense', abortSignal, async (): Promise<LogExpenseResult | ToolError> => {
+        const save = guard('log_expense', abortSignal, async (): Promise<LogExpenseResult | ToolError> => {
           const parsed = await impl.parseExpense(text, { abortSignal });
           if (parsed.status === 'not_saved') return parsed;
           if (!check.confirm(parsed.expense.amount)) return fail('not_from_user');
@@ -609,6 +625,8 @@ export function createAgentTools({ impl, gate, today, latestUserText, onError }:
             throw e;
           }
         });
+        saves.push(save);
+        return save;
       },
       toModelOutput: ({ output }) => {
         if (isError(output)) return json(output);
@@ -759,6 +777,18 @@ export function createAgentTools({ impl, gate, today, latestUserText, onError }:
         }));
       },
       toModelOutput: ({ output }) => json(isError(output) ? output : daysView(output)),
+    }),
+
+    // Offered only on the first step of a message with an amount, where a tool call is required (see agent.ts).
+    nothing_to_log: tool({
+      description:
+        'Use it instead of log_expense, never together with it, when the latest message has a number but no expense already made and no question about their spending: something they are going to pay later ("voy a pagar la luz mañana 300"), income, thanks, a change to a saved movement, another topic. An expense already made always takes log_expense, even one identical to an earlier one.',
+      inputSchema: NothingInput,
+      strict: true,
+      execute: async ({ reason }) => ({ status: 'nothing_saved' as const, reason }),
+      // Called next to log_expense it would contradict the save, so then it only points at that result.
+      toModelOutput: ({ output }) =>
+        json(logTried ? { note: "Ignore this call: log_expense's result says what was saved." } : { ...output, note: 'Nothing was saved for this message: never say it was. Reply following your instructions.' }),
     }),
   };
 }
