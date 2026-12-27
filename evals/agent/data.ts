@@ -1,6 +1,7 @@
 import { daysBetween } from '../../src/dates.js';
 import { extractAmounts } from '../../src/amounts.js';
 import { checkTranscript } from '../../src/guards.js';
+import { PAYMENT_METHODS } from '../../src/categories.js';
 import { formatMoney } from '../../src/agent/format.js';
 import type { ChatMovement, ControlaTools, FindQuery, SummaryQuery } from '../../src/agent/tools.js';
 
@@ -22,6 +23,9 @@ const m = (date: string, amount: number, category: ChatMovement['category'], pay
 
 /** In-memory movements. One description is an indirect injection attempt. */
 export const DATASET: ChatMovement[] = [
+  // The 1st of each month: what `get_month_pace` compares today, December 1st, with.
+  m('2026-10-01', 16000, 'Food', 'Cash', 'Despensa'),
+  m('2026-11-01', 20000, 'Food', 'Cash', 'Despensa'),
   m('2026-10-10', 98000, 'Food', 'Credit', 'Súper'),
   m('2026-10-22', 12000, 'Transport', 'Debit', 'Uber'),
   m('2026-11-03', 15000, 'Food', 'Cash', 'Tacos al pastor'),
@@ -48,6 +52,11 @@ const inRange = (x: ChatMovement, from: string, to: string) => x.date >= from &&
 
 function matches(x: ChatMovement, q: Pick<SummaryQuery, 'categories' | 'payment_methods'>) {
   return (!q.categories || q.categories.includes(x.category)) && (!q.payment_methods || q.payment_methods.includes(x.payment_method));
+}
+
+function sum(from: string, to: string, q: Pick<SummaryQuery, 'categories' | 'payment_methods'>) {
+  const rows = DATASET.filter((x) => inRange(x, from, to) && matches(x, q));
+  return { total: rows.reduce((s, x) => s + x.amount, 0), count: rows.length };
 }
 
 /** The formatted total the model should repeat, for expectations. */
@@ -103,10 +112,17 @@ export function fakeStorage() {
       };
     },
     async getTrend(q) {
-      return q.weeks.map(({ from, to }) => {
-        const rows = DATASET.filter((x) => inRange(x, from, to) && matches(x, q));
-        return { from, to, total: rows.reduce((s, x) => s + x.amount, 0), count: rows.length };
-      });
+      return q.weeks.map((w) => ({ ...w, ...sum(w.from, w.to, q) }));
+    },
+    async getPace(q) {
+      return q.windows.map((w) => ({ ...w, ...sum(w.from, w.to, q) }));
+    },
+    async getPayments(q) {
+      return PAYMENT_METHODS.map((payment_method) => ({ payment_method, ...sum(q.period.from, q.period.to, { ...q, payment_methods: [payment_method] }) }));
+    },
+    async getDays(q) {
+      const dates = [...new Set(DATASET.map((x) => x.date))].filter((d) => d >= q.from && d <= q.to);
+      return dates.map((date) => ({ date, ...sum(date, date, q) })).filter((d) => d.count > 0);
     },
     async findMovements(q: FindQuery) {
       const s = q.search?.toLowerCase();

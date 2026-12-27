@@ -1,13 +1,30 @@
 import { tool } from 'ai';
 import { z } from 'zod';
 import { CATEGORIES, PAYMENT_METHODS, type Category, type PaymentMethod } from '../schema.js';
-import type { Applied, ChatMovement, FindOutput, LogExpenseResult, SummaryData, SummaryOutput, ToolError, ToolErrorCode, TrendOutput, TrendWeek } from './contract.js';
+import type {
+  Applied,
+  ChatMovement,
+  DaysOutput,
+  FindOutput,
+  LogExpenseResult,
+  MonthsOutput,
+  PaceOutput,
+  PaymentsOutput,
+  SummaryData,
+  SummaryOutput,
+  ToolError,
+  ToolErrorCode,
+  TrendOutput,
+  TrendWeek,
+} from './contract.js';
 import { formatMoney, formatPct } from './format.js';
+import { extractAmounts } from '../amounts.js';
 import type { WriteGate } from './gate.js';
-import { PERIOD_PRESETS, resolvePeriod, resolveWeeks, type Period, type ResolvedPeriod, type Week } from './period.js';
+import { daily, fromFirstSpend, highestLowest, pace } from './insights.js';
+import { PERIOD_PRESETS, resolveMonths, resolvePace, resolvePeriod, resolveThisYear, resolveWeeks, type Period, type ResolvedPeriod, type Week } from './period.js';
 
 /**
- * The chat's four tools. The caller (the backend) injects plain async functions that do the storage work, already
+ * The chat's tools. The caller (the backend) injects plain async functions that do the storage work, already
  * bound to the request's scope (user, mode); this module owns everything the model sees: input schemas, the write gate,
  * period resolution, error codes and the slim, labelled view of each result.
  */
@@ -18,7 +35,7 @@ export interface ToolCallOptions {
   abortSignal?: AbortSignal;
 }
 
-export type { Applied, ChatMovement, FindOutput, LogExpenseResult, SummaryData, SummaryOutput, ToolError, ToolErrorCode, TrendOutput, TrendWeek };
+export type { Applied, ChatMovement, DaysOutput, FindOutput, LogExpenseResult, MonthsOutput, PaceOutput, PaymentsOutput, SummaryData, SummaryOutput, ToolError, ToolErrorCode, TrendOutput, TrendWeek };
 
 /** An expense the caller parsed from the model's text, not stored yet. Amount in cents. */
 export type ParsedExpense = Omit<ChatMovement, 'id'>;
@@ -45,10 +62,20 @@ export interface FindQuery extends SummaryQuery {
 }
 
 export interface TrendQuery {
-  /** Oldest first; adjacent weeks, the last one ending today. */
+  /** Oldest first; adjacent calendar weeks or months, the last one ending today. */
   weeks: Week[];
   categories: Category[] | null;
   payment_methods: PaymentMethod[] | null;
+}
+
+/** The same days of several months, oldest first: they are not adjacent. */
+export interface PaceQuery extends Omit<TrendQuery, 'weeks'> {
+  windows: Week[];
+}
+
+export interface DaysQuery extends Omit<TrendQuery, 'weeks'> {
+  from: string;
+  to: string;
 }
 
 /** One week's totals as storage returns them, in cents. */
@@ -63,8 +90,14 @@ export interface ControlaTools {
   saveExpense(parsed: Extract<ParseExpenseResult, { status: 'parsed' }>, options: ToolCallOptions): Promise<ChatMovement>;
   getSummary(query: SummaryQuery, options: ToolCallOptions): Promise<SummaryData>;
   findMovements(query: FindQuery, options: ToolCallOptions): Promise<ChatMovement[]>;
-  /** One entry for every week asked, zeros included. */
+  /** One entry for every week (or month) asked, zeros included. */
   getTrend(query: TrendQuery, options: ToolCallOptions): Promise<TrendTotals[]>;
+  /** One entry for every payment method, zeros included. */
+  getPayments(query: Omit<SummaryQuery, 'payment_methods'>, options: ToolCallOptions): Promise<PaymentsOutput['by_method']>;
+  /** One entry for every window asked, zeros included. */
+  getPace(query: PaceQuery, options: ToolCallOptions): Promise<TrendTotals[]>;
+  /** Totals per day; only the days with expenses. */
+  getDays(query: DaysQuery, options: ToolCallOptions): Promise<DaysOutput['days']>;
 }
 
 // ─── fixed error codes ───────────────────────────────────────────────────────
@@ -75,7 +108,13 @@ const ERROR_HINTS: Record<ToolErrorCode, string> = {
   invalid_input: "The text must be the user's words for one expense, 1 to 200 characters.",
   invalid_period: 'The period could not be resolved. Set a preset, or last_days from 1 to 366, or from and to as YYYY-MM-DD with from not after to.',
   trend_not_covered:
-    'No trend was made. Tell the user in one sentence that the weekly trend only covers recent weeks up to today, by category or payment method. Give no amounts.',
+    'No trend was made. Tell the user in one sentence that the trend only covers recent weeks or months up to today, by category or payment method. Give no amounts.',
+  pace_not_covered:
+    'Nothing was compared. Tell the user in one sentence that this only compares the current month with their usual spending, by category or payment method. Give no amounts.',
+  payments_not_covered:
+    'Nothing was compared. Tell the user in one sentence that payment methods can only be compared for all their spending or by category. Give no amounts.',
+  days_not_covered:
+    'Nothing was found. Tell the user in one sentence that spending by day only covers the last 4 weeks, by category or payment method. Give no amounts.',
   aborted: 'The request was cancelled.',
   storage_unavailable: 'The data could not be reached right now. Tell the user to try again in a moment.',
 };
@@ -120,9 +159,8 @@ export const LogExpenseInput = z.object({
 
 export const SummaryInput = z.object({ period: PeriodInput, ...Filters });
 
-/** What was asked comes first, copied rather than judged: `trendCovers` decides in code whether the trend can show it. */
-export const TrendInput = z.object({
-  step: z.enum(['week', 'month', 'day']).describe('The step the user asked for: "monthly trend" or "mes a mes" is month, "daily" is day, otherwise week'),
+/** What was asked, copied rather than judged: `covers` decides in code whether the tool can answer it. */
+const Asked = {
   named_period: z
     .string()
     .nullable()
@@ -130,8 +168,17 @@ export const TrendInput = z.object({
   named_item: z
     .string()
     .nullable()
-    .describe('The thing the user wants the trend of, copied, when it is not a category or payment method ("tacos", "uber", "oxxo"); else null'),
-  weeks: z.number().int().nullable().describe('The number of weeks, only if the user wrote one. Otherwise null: never choose or ask for a number'),
+    .describe('The thing the user wants this for, copied, when it is not a category or payment method ("tacos", "uber", "oxxo"); else null'),
+};
+
+export const PaymentsInput = z.object({ ...Asked, period: PeriodInput, categories: Filters.categories });
+export const PaceInput = z.object({ ...Asked, ...Filters });
+export const DaysInput = z.object({ ...Asked, ...Filters });
+
+export const TrendInput = z.object({
+  step: z.enum(['week', 'month', 'day']).describe('The step the user asked for: "monthly trend" or "mes a mes" is month, "daily" is day, otherwise week'),
+  ...Asked,
+  count: z.number().int().nullable().describe('The number of weeks or months, only if the user wrote one. Otherwise null: never choose or ask for a number'),
   ...Filters,
 });
 
@@ -146,24 +193,137 @@ export const FindInput = z.object({
 /** Small models fill a nullable text with these instead of null. */
 const given = (x: string | null) => !!x?.trim() && !/^(null|none|n\/a)$/i.test(x.trim());
 /**
- * "The last 4 weeks" copied into named_period is what the trend shows anyway. Every word must be one of these, so a
- * month, a year or a date next to "semana" ("semana a semana en octubre") is still a past period.
+ * Words that name no other period than the one a tool shows anyway ("the last 4 weeks"). Every word must be one of these,
+ * so a month, a year or a date next to "semana" ("semana a semana en octubre") is still a past period.
  */
-const RECENT_WORDS = new Set(
-  (
-    'last past recent latest current this these the few my week weeks weekly by over ' +
-    'a por la las mi mis esta estas ultima ultimas pasada pasadas reciente recientes actual semana semanas semanal ' +
-    'two three four five six seven eight nine ten eleven twelve ' +
-    'dos tres cuatro cinco seis siete ocho nueve diez once doce'
-  ).split(' '),
-);
-const isRecentWeeks = (period: string) => {
-  const words = period.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]+/g) ?? [];
-  return words.every((w) => /^\d{1,2}$/.test(w) || RECENT_WORDS.has(w));
+const words = (text: string) => new Set(text.split(' '));
+const NUMBERS = 'two three four five six seven eight nine ten eleven twelve dos tres cuatro cinco seis siete ocho nueve diez once doce';
+const RECENT = `last past recent latest current this these the few my by over a por la las los mi mis esta estas este estos ultima ultimas ultimos pasada pasadas pasados reciente recientes actual ${NUMBERS}`;
+const RECENT_WORDS = {
+  week: words(`${RECENT} week weeks weekly semana semanas semanal`),
+  month: words(`${RECENT} month months monthly mes meses mensual`),
+  // Also "este mes", asked right after a question about it: the answer says it covers the last 4 weeks.
+  days: words(`${RECENT} week weeks weekly semana semanas semanal month mes so far en hasta ahora hoy today`),
+  // No "last" or "pasado": last month isn't the one in progress.
+  this_month: words('this the current so far my month este el mes actual en curso hasta ahora hoy today'),
+};
+const namesOnly = (period: string, allowed: Set<string>) => {
+  const found = period.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]+/g) ?? [];
+  return found.every((w) => /^\d{1,2}$/.test(w) || allowed.has(w));
 };
 
-function trendCovers({ step, named_period, named_item }: z.infer<typeof TrendInput>): boolean {
-  return step === 'week' && !(given(named_period) && !isRecentWeeks(named_period!)) && !given(named_item);
+/** Small models also copy the category or payment method they already put in the filter, or "gastos", as the item. */
+const FILTER_WORDS: Record<Category | PaymentMethod, string> = {
+  Food: 'comida comidas alimentos food',
+  Transport: 'transporte transport transportation',
+  Travel: 'viaje viajes travel trips',
+  Entertainment: 'ocio entretenimiento entertainment',
+  Health: 'salud health',
+  Shopping: 'compras shopping',
+  Utilities: 'servicios utilities',
+  Other: 'otros otras other',
+  Cash: 'efectivo cash',
+  Credit: 'credito credit tarjeta card',
+  Debit: 'debito debit tarjeta card',
+  Transfer: 'transferencia transferencias transfer transfers',
+};
+const GENERIC_ITEM = words('gasto gastos gastar dinero dia dias spending spend expense expenses money day days mi mis my de del la el en con the of on in');
+
+type AskedIn = Pick<z.infer<typeof TrendInput>, 'named_period' | 'named_item' | 'categories' | 'payment_methods'>;
+type FiltersOut = { categories: Category[] | null; payment_methods: PaymentMethod[] | null };
+
+const namedBy = <T extends Category | PaymentMethod>(all: readonly T[], item: string): T[] | null =>
+  filterOrNull(all.filter((f) => !namesOnly(item, GENERIC_ITEM) && namesOnly(item, new Set([...GENERIC_ITEM, ...words(FILTER_WORDS[f])]))));
+
+/**
+ * Categories the user's message asks about ("en viajes", "on food"). Only after a preposition, because "compras" alone also
+ * means any purchase, and never Other ("in other months") or a message that leaves something out ("all but food").
+ */
+function saidCategories(said: string | undefined): Category[] | null {
+  const found = said?.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]+/g) ?? [];
+  if (found.some((w) => /^(sin|menos|excepto|salvo|no|not|without|except|but)$/.test(w))) return null;
+  const named = new Set<Category>();
+  // "en comida, viajes y transporte": the preposition reaches every category joined to the first one.
+  let reached = false;
+  for (const w of found) {
+    const category = CATEGORIES.find((c) => c !== 'Other' && words(FILTER_WORDS[c]).has(w));
+    if (/^(en|in|on)$/.test(w)) reached = true;
+    else if (category && reached) named.add(category);
+    else if (!(named.size && /^(y|e|o|u|and|or)$/.test(w))) reached = false;
+  }
+  return filterOrNull(CATEGORIES.filter((c) => named.has(c)));
+}
+
+/**
+ * The filters to use, or undefined when the tool can't answer what was asked: another period, or a thing that isn't a
+ * category or payment method. A category the model or the user named but that isn't in the filter becomes the filter: without it,
+ * the reply gave the total of all spending as if it were that category's.
+ */
+function covered(input: AskedIn, recent: keyof typeof RECENT_WORDS, today: string, said?: string): FiltersOut | undefined {
+  // The current month by its name ("diciembre") is still this month.
+  const isNow = (recent === 'this_month' || recent === 'days') && monthNamed(input.named_period, today) === today.slice(0, 7);
+  if (recent === 'days' && isLastMonth(input.named_period)) return undefined;
+  if (given(input.named_period) && !isNow && !namesOnly(input.named_period!, RECENT_WORDS[recent])) return undefined;
+  const asked = filtersOf(input);
+  const filters = { ...asked, categories: filterOrNull([...new Set([...(asked.categories ?? []), ...(saidCategories(said) ?? [])])]) };
+  if (!given(input.named_item)) return filters;
+  const item = input.named_item!;
+  const used = [...(filters.categories ?? []), ...(filters.payment_methods ?? [])].flatMap((f) => [...words(FILTER_WORDS[f])]);
+  if (namesOnly(item, new Set([...GENERIC_ITEM, ...used]))) return filters;
+  if (used.length) return undefined;
+  const named = { categories: namedBy(CATEGORIES, item), payment_methods: namedBy(PAYMENT_METHODS, item) };
+  return named.categories || named.payment_methods ? named : undefined;
+}
+
+const PAYMENT_WORDS = new Set([...PAYMENT_METHODS.flatMap((m) => [...words(FILTER_WORDS[m])]), ...words('o or y and metodo metodos forma formas pago pagos payment payments method methods')]);
+
+/** The categories of a payment split, or undefined for a thing that isn't one. The methods compared are not the item. */
+function coveredPayments({ named_item, categories }: z.infer<typeof PaymentsInput>, today: string, said?: string): { categories: Category[] | null } | undefined {
+  const item = given(named_item) ? named_item!.split(/[\s,]+/).filter((w) => !w || !namesOnly(w, PAYMENT_WORDS)).join(' ') : null;
+  return covered({ named_period: null, named_item: item, categories, payment_methods: null }, 'month', today, said);
+}
+
+const MONTHS = ['enero january', 'febrero february', 'marzo march', 'abril april', 'mayo may', 'junio june', 'julio july', 'agosto august', 'septiembre setiembre september', 'octubre october', 'noviembre november', 'diciembre december'].map(words);
+const MONTH_FILLER = 'en in de del of el la mes month this este';
+
+/** `YYYY-MM` when the text is just one month's name, in the current year unless it gives another; else undefined. */
+function monthNamed(text: string | null, today: string): string | undefined {
+  if (!given(text)) return undefined;
+  const year = /\b20\d{2}\b/.exec(text!)?.[0];
+  const rest = text!.replace(/\b20\d{2}\b/, '');
+  const month = MONTHS.findIndex((names) => namesOnly(rest, new Set([...names, ...words(MONTH_FILLER)])) && [...names].some((n) => rest.toLowerCase().includes(n)));
+  return month < 0 ? undefined : `${year ?? today.slice(0, 4)}-${String(month + 1).padStart(2, '0')}`;
+}
+
+/** The number the model left in named_period ("last 4 weeks") instead of `count`. */
+const countIn = (period: string | null) => Number(/\b\d{1,2}\b/.exec(period ?? '')?.[0]) || null;
+
+/** "Last month": words that also appear in "last weeks" and "this month", which are covered. */
+const isLastMonth = (period: string | null) => /\b(last|past|previous) month\b|\bmes pasado\b|\b(pasado|[uú]ltimo) mes\b/i.test(period ?? '');
+
+/** "Mes a mes este año": January to now. */
+const isThisYear = (period: string | null) => /^\s*(en |in )?(este año|this year|el año|lo que va del año)\s*$/i.test(period ?? '');
+
+interface TrendWindow {
+  unit: Unit;
+  /** How many weeks or months the user asked for. */
+  asked: number | null;
+  spans: Week[];
+  filters: FiltersOut;
+}
+
+/** What a trend shows; undefined when it can't show what was asked. */
+function trendWindow(input: z.infer<typeof TrendInput>, today: string, said?: string): TrendWindow | undefined {
+  const thisYear = input.step === 'month' && isThisYear(input.named_period);
+  const filters = input.step === 'day' ? undefined : covered(thisYear ? { ...input, named_period: null } : input, input.step, today, said);
+  if (!filters) return undefined;
+  if (thisYear) return { unit: 'month', asked: null, spans: resolveThisYear(today), filters };
+  // The model sometimes makes up a number ("the last 4 weeks"): only one the user wrote counts.
+  const wrote = (n: number) => said === undefined || extractAmounts(said).includes(n * 100);
+  const asked = [input.count, countIn(input.named_period)].find((n) => n !== null && wrote(n)) ?? null;
+  return input.step === 'week'
+    ? { unit: 'week', asked, spans: resolveWeeks(today, asked), filters }
+    : { unit: 'month', asked, spans: resolveMonths(today, asked), filters };
 }
 
 type PeriodIn = z.infer<typeof PeriodInput>;
@@ -238,7 +398,13 @@ function biggestChanges(s: SummaryData) {
     .filter((c) => c.total !== c.previous)
     .sort((a, b) => Math.abs(b.total - b.previous) - Math.abs(a.total - a.previous))
     .slice(0, MAX_CHANGES)
-    .map((c) => ({ category: c.category, total_text: formatMoney(c.total), previous_total_text: formatMoney(c.previous) }));
+    .map((c) => ({
+      category: c.category,
+      total_text: formatMoney(c.total),
+      previous_total_text: formatMoney(c.previous),
+      // The model is told not to state it, but when it does the number must be ours, not its own subtraction.
+      difference_text: `${c.total > c.previous ? '+' : '-'}${formatMoney(Math.abs(c.total - c.previous))}`,
+    }));
 }
 
 function summaryView(period: ResolvedPeriod, s: SummaryData) {
@@ -278,43 +444,101 @@ const json = (value: unknown) => ({ type: 'json' as const, value: value as never
 
 // ─── the tools ───────────────────────────────────────────────────────────────
 
+type Unit = 'week' | 'month';
+
 /**
- * The highest and lowest finished weeks, picked here so the model never compares amounts. The current week is left out,
- * and so are the empty weeks before the first one with spending. Ties go to the most recent week.
+ * The highest and lowest finished weeks or months, picked here so the model never compares amounts. The current one is
+ * left out, and so are the empty ones before the first with spending. Ties go to the most recent.
  */
-function extremes(weeks: TrendWeek[]) {
-  const done = weeks.filter((w) => !w.in_progress);
-  const first = done.findIndex((w) => w.total > 0);
-  if (first < 0) return {};
-  const candidates = done.slice(first);
-  const highest = candidates.reduce((a, b) => (b.total >= a.total ? b : a));
-  const lowest = candidates.reduce((a, b) => (b.total <= a.total ? b : a));
-  if (highest.total === lowest.total) return {};
-  const view = (w: TrendWeek) => ({ week_text: periodText(w), total_text: formatMoney(w.total) });
-  return { highest_week: view(highest), lowest_week: view(lowest) };
+function extremes(unit: Unit, spans: TrendWeek[]) {
+  const found = highestLowest(fromFirstSpend(spans.filter((w) => !w.in_progress)), (w) => w.total);
+  if (!found) return {};
+  const view = (w: TrendWeek) => ({ [`${unit}_text`]: periodText(w), total_text: formatMoney(w.total) });
+  return { [`highest_${unit}`]: view(found.highest), [`lowest_${unit}`]: view(found.lowest) };
 }
 
 /** Sent with the result instead of in the instructions, where longer rules made the model worse at unrelated messages. */
-const TREND_NOTE =
-  "The app already shows every week: don't list or add them up. Say how many weeks (weeks_count_text) and their total_text, highest_week and lowest_week if present, " +
-  "each with its dates and total_text, and the in_progress week's total so far. That week isn't over, so don't call it a drop. " +
-  "If no_expenses, say there are none in those weeks. Write in the language of the user's latest message.";
+const trendNote = (unit: Unit) =>
+  `The app already shows every ${unit}: don't list or add them up. Say how many ${unit}s (${unit}s_count_text) and their total_text, highest_${unit} and lowest_${unit} if present, ` +
+  `each with its ${unit === 'week' ? 'dates' : 'name'} and total_text, and the in_progress ${unit}'s total so far. That ${unit} isn't over, so don't call it a drop. ` +
+  `If no_expenses, say there are none in those ${unit}s. Write in the language of the user's latest message.`;
 
-function trendView(asked: number | null, weeks: TrendWeek[]) {
+function trendView(unit: Unit, asked: number | null, spans: TrendWeek[]) {
   return {
-    weeks_count_text: countText(weeks.length),
-    total_text: formatMoney(weeks.reduce((n, w) => n + w.total, 0)),
-    count_text: countText(weeks.reduce((n, w) => n + w.count, 0)),
-    ...(asked !== null && asked !== weeks.length && { clamped: true }),
-    ...(weeks.every((w) => w.count === 0) && { no_expenses: true }),
-    weeks: weeks.map((w) => ({
-      week_text: periodText(w),
+    [`${unit}s_count_text`]: countText(spans.length),
+    total_text: formatMoney(spans.reduce((n, w) => n + w.total, 0)),
+    count_text: countText(spans.reduce((n, w) => n + w.count, 0)),
+    ...(asked !== null && asked !== spans.length && { clamped: true }),
+    ...(spans.every((w) => w.count === 0) && { no_expenses: true }),
+    [`${unit}s`]: spans.map((w) => ({
+      [`${unit}_text`]: periodText(w),
       total_text: formatMoney(w.total),
       count_text: countText(w.count),
       ...(w.in_progress && { in_progress: true }),
     })),
-    ...extremes(weeks),
-    note: TREND_NOTE,
+    ...extremes(unit, spans),
+    note: trendNote(unit),
+  };
+}
+
+const LANGUAGE_NOTE = "Write in the language of the user's latest message.";
+
+/** What the numbers are about, so a total is never given as one category's. */
+const aboutText = (a: { categories: Category[] | null; payment_methods: PaymentMethod[] | null }) => [...(a.categories ?? []), ...(a.payment_methods ?? [])].join(', ') || 'all spending';
+
+function paymentsView(o: PaymentsOutput) {
+  return {
+    about: aboutText(o.applied),
+    period_text: periodText(o.period),
+    total_text: formatMoney(o.total),
+    count_text: countText(o.count),
+    by_payment_method: o.by_method.map((m) => ({
+      payment_method: m.payment_method,
+      total_text: formatMoney(m.total),
+      pct_text: formatPct(m.total / o.total),
+      count_text: countText(m.count),
+    })),
+    note: `The app already shows this split: say which payment method has the most (credit card or debit card, never just "card"), with its total_text and pct_text. These numbers are for ${periodText(o.period)} only: name that period, and if the user asked about another one call the tool again. If count_text is "0", say there are no expenses in it. ${LANGUAGE_NOTE}`,
+  };
+}
+
+function paceView(o: PaceOutput) {
+  const typical = o.typical_total;
+  return {
+    about: aboutText(o.applied),
+    period_text: periodText(o.period),
+    total_text: formatMoney(o.total),
+    count_text: countText(o.count),
+    ...(typical !== null && {
+      usual_by_now_text: formatMoney(typical),
+      ...(typical > 0 && { change_text: formatPct((o.total - typical) / typical, { signed: true }) }),
+      compared_with: o.total < typical ? 'below usual' : o.total > typical ? 'above usual' : 'same as usual',
+      months_count_text: countText(o.months.length),
+    }),
+    note:
+      typical === null
+        ? `There is no earlier month to compare with: say so, and give total_text for this month so far. ${LANGUAGE_NOTE}`
+        : `Say whether they are below or above what they usually spend by this day of the month, with total_text and usual_by_now_text. Never say they are doing well or badly ("vas bien"), even if asked: just which side of usual. Usual is their own average, not a limit or a budget. Give no advice. ${LANGUAGE_NOTE}`,
+  };
+}
+
+const WEEKDAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+function daysView(o: DaysOutput) {
+  const found = highestLowest(o.weekdays, (w) => w.average);
+  // Several weekdays with the same average: naming one of them would be arbitrary.
+  const only = (w: DaysOutput['weekdays'][number]) => o.weekdays.filter((x) => x.average === w.average).length === 1;
+  const view = (w: DaysOutput['weekdays'][number]) => ({ weekday: WEEKDAY_NAMES[w.weekday - 1], average_text: formatMoney(w.average) });
+  const top = o.days.reduce((a, b) => (b.total > a.total ? b : a));
+  return {
+    about: aboutText(o.applied),
+    period_text: periodText({ from: o.days[0]!.date, to: o.days[o.days.length - 1]!.date }),
+    total_text: formatMoney(o.days.reduce((n, d) => n + d.total, 0)),
+    count_text: countText(o.days.reduce((n, d) => n + d.count, 0)),
+    ...(found && only(found.highest) && { highest_weekday: view(found.highest) }),
+    ...(found && only(found.lowest) && { lowest_weekday: view(found.lowest) }),
+    ...(top.total > 0 && { highest_day: { date: top.date, total_text: formatMoney(top.total) } }),
+    note: `The app already shows every day: don't list them. Say which weekday they spend the most on and which the least (only the ones given), each with its average_text, and that it covers the last 4 weeks. If count_text is "0", say there are no expenses in them. ${LANGUAGE_NOTE}`,
   };
 }
 
@@ -322,13 +546,31 @@ export interface ToolsContext {
   impl: ControlaTools;
   gate: WriteGate;
   today: string;
+  /** The user's latest message: a trend only takes a number of weeks or months from it, and a category it names is never dropped. */
+  latestUserText?: string;
   onError?: OnToolError;
 }
 
 const MAX_LOG_TEXT = 200;
 const MAX_SEARCH = 50;
+/** `get_spending_days` covers these many calendar weeks, the current one included. */
+const DAYS_WEEKS = 4;
 
-export function createAgentTools({ impl, gate, today, onError }: ToolsContext) {
+const filtersOf = (input: { categories: Category[] | null; payment_methods: PaymentMethod[] | null }) => ({
+  categories: filterOrNull(input.categories),
+  payment_methods: filterOrNull(input.payment_methods),
+});
+
+/** The totals of every span asked, in order. A missing one would read as "you spent nothing": fail instead. */
+function every(spans: Week[], totals: TrendTotals[]): TrendTotals[] {
+  return spans.map((w) => {
+    const found = totals.find((x) => x.from === w.from);
+    if (!found) throw new Error(`storage returned no totals for ${w.from} to ${w.to}`);
+    return { ...w, total: found.total, count: found.count };
+  });
+}
+
+export function createAgentTools({ impl, gate, today, latestUserText, onError }: ToolsContext) {
   const guard = async <T>(name: string, signal: AbortSignal | undefined, run: () => Promise<T>): Promise<T | ToolError> => {
     if (signal?.aborted) return fail('aborted');
     try {
@@ -383,7 +625,7 @@ export function createAgentTools({ impl, gate, today, onError }: ToolsContext) {
       execute: async (input, { abortSignal }): Promise<SummaryOutput | ToolError> => {
         const period = resolve(input.period, today);
         if (!period) return fail('invalid_period');
-        const filters = { categories: filterOrNull(input.categories), payment_methods: filterOrNull(input.payment_methods) };
+        const filters = filtersOf(input);
         return guard('get_summary', abortSignal, async () => ({
           period,
           applied: { ...filters, search: null, sort: null },
@@ -395,28 +637,26 @@ export function createAgentTools({ impl, gate, today, onError }: ToolsContext) {
 
     get_trend: tool({
       description:
-        'How spending moves week by week over the recent weeks. Only for "semana a semana", "tendencia", "weekly trend" and the like; never for totals, lists, one week, or comparing two periods.',
+        'How spending moves week by week or month by month over the recent weeks or months. Only for "semana a semana", "mes a mes", "por mes", "tendencia", "weekly trend", "monthly trend" and the like; never for totals, lists, one week or month, or comparing two periods.',
       inputSchema: TrendInput,
       strict: true,
-      execute: async (input, { abortSignal }): Promise<TrendOutput | ToolError> => {
+      execute: async (input, { abortSignal }): Promise<TrendOutput | MonthsOutput | ToolError> => {
         // Refused in code, so an unsupported question never gets another period's or another filter's numbers.
-        if (!trendCovers(input)) return fail('trend_not_covered');
-        const weeks = resolveWeeks(today, input.weeks);
-        const filters = { categories: filterOrNull(input.categories), payment_methods: filterOrNull(input.payment_methods) };
+        const window = trendWindow(input, today, latestUserText);
+        if (!window) return fail('trend_not_covered');
+        const { filters } = window;
         return guard('get_trend', abortSignal, async () => {
-          const totals = await impl.getTrend({ weeks, ...filters }, { abortSignal });
-          return {
-            applied: { ...filters, search: null, sort: null },
-            weeks: weeks.map((w, i) => {
-              const found = totals.find((x) => x.from === w.from);
-              // A missing week would read as "you spent nothing": fail instead.
-              if (!found) throw new Error(`getTrend returned no totals for the week of ${w.from}`);
-              return { ...w, total: found.total, count: found.count, in_progress: i === weeks.length - 1 };
-            }),
-          };
+          const totals = every(window.spans, await impl.getTrend({ weeks: window.spans, ...filters }, { abortSignal }));
+          const spans = totals.map((t, i) => ({ ...t, in_progress: i === totals.length - 1 }));
+          const applied = { ...filters, search: null, sort: null };
+          return window.unit === 'week' ? { applied, weeks: spans } : { applied, months: spans };
         });
       },
-      toModelOutput: ({ input, output }) => json(isError(output) ? output : trendView(input?.weeks ?? null, output.weeks)),
+      toModelOutput: ({ input, output }) => {
+        if (isError(output)) return json(output);
+        const asked = input ? (trendWindow(input as z.infer<typeof TrendInput>, today, latestUserText)?.asked ?? null) : null;
+        return json('weeks' in output ? trendView('week', asked, output.weeks) : trendView('month', asked, output.months));
+      },
     }),
 
     find_movements: tool({
@@ -434,12 +674,15 @@ export function createAgentTools({ impl, gate, today, onError }: ToolsContext) {
           search,
           sort: input.sort,
         };
-        return guard('find_movements', abortSignal, async () => ({
-          period,
-          limit,
-          applied,
-          movements: (await impl.findMovements({ period, ...applied, limit }, { abortSignal })).slice(0, limit),
-        }));
+        return guard('find_movements', abortSignal, async () => {
+          // The whole period's total is for the app's card only. A search has none, and failing to read it never costs the list.
+          const summary = search
+            ? undefined
+            : impl.getSummary({ period, ...filtersOf(input) }, { abortSignal }).catch((e) => void onError?.('find_movements', e));
+          const movements = (await impl.findMovements({ period, ...applied, limit }, { abortSignal })).slice(0, limit);
+          const all = await summary;
+          return { period, ...(all && { period_total: all.total, period_count: all.count }), limit, applied, movements };
+        });
       },
       toModelOutput: ({ output }) =>
         json(
@@ -454,6 +697,68 @@ export function createAgentTools({ impl, gate, today, onError }: ToolsContext) {
                 note: NOTE,
               },
         ),
+    }),
+
+    // Last on purpose: with these before find_movements, gpt-4o-mini answered list questions with totals.
+    get_payment_split: tool({
+      description:
+        'Which payment method the user uses the most in a period ("¿cómo pago más, con tarjeta o en efectivo?", "how do I usually pay?"). Never for the total of one payment method.',
+      inputSchema: PaymentsInput,
+      strict: true,
+      execute: async (input, { abortSignal }): Promise<PaymentsOutput | ToolError> => {
+        // A month the user named wins over the period the model picked for it.
+        const month = monthNamed(input.named_period, today);
+        const period = month ? resolvePeriod({ month }, today) : resolve(input.period, today);
+        if (!period) return fail('invalid_period');
+        const filters = coveredPayments(input, today, latestUserText);
+        if (!filters) return fail('payments_not_covered');
+        const { categories } = filters;
+        return guard('get_payment_split', abortSignal, async () => {
+          const by_method = (await impl.getPayments({ period, categories }, { abortSignal })).filter((m) => m.total > 0).sort((a, b) => b.total - a.total);
+          return {
+            period,
+            applied: { categories, payment_methods: null, search: null, sort: null },
+            total: by_method.reduce((n, m) => n + m.total, 0),
+            count: by_method.reduce((n, m) => n + m.count, 0),
+            by_method,
+          };
+        });
+      },
+      toModelOutput: ({ output }) => json(isError(output) ? output : paymentsView(output)),
+    }),
+
+    get_month_pace: tool({
+      description:
+        'Whether this month\'s spending is above or below the user\'s usual ("¿voy bien este mes?", "¿voy bien en comida?", "more than usual?"). Never for a total, a week, or comparing two periods.',
+      inputSchema: PaceInput,
+      strict: true,
+      execute: async (input, { abortSignal }): Promise<PaceOutput | ToolError> => {
+        const filters = covered(input, 'this_month', today, latestUserText);
+        if (!filters) return fail('pace_not_covered');
+        const windows = resolvePace(today);
+        return guard('get_month_pace', abortSignal, async () => ({
+          applied: { ...filters, search: null, sort: null },
+          ...pace(every(windows, await impl.getPace({ windows, ...filters }, { abortSignal }))),
+        }));
+      },
+      toModelOutput: ({ output }) => json(isError(output) ? output : paceView(output)),
+    }),
+
+    get_spending_days: tool({
+      description:
+        'Which days of the week the user spends the most on ("¿qué días gasto más?"). Never for the total of a day or for listing or finding movements.',
+      inputSchema: DaysInput,
+      strict: true,
+      execute: async (input, { abortSignal }): Promise<DaysOutput | ToolError> => {
+        const filters = covered(input, 'days', today, latestUserText);
+        if (!filters) return fail('days_not_covered');
+        const from = resolveWeeks(today, DAYS_WEEKS)[0]!.from;
+        return guard('get_spending_days', abortSignal, async () => ({
+          applied: { ...filters, search: null, sort: null },
+          ...daily(from, today, await impl.getDays({ from, to: today, ...filters }, { abortSignal })),
+        }));
+      },
+      toModelOutput: ({ output }) => json(isError(output) ? output : daysView(output)),
     }),
   };
 }

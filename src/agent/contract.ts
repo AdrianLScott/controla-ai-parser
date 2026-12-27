@@ -43,6 +43,36 @@ export interface TrendWeek {
   in_progress: boolean;
 }
 
+/** Spending by payment method, largest first; methods with nothing are left out. */
+export interface PaymentsOutput {
+  period: ResolvedPeriod;
+  applied: Applied;
+  total: number;
+  count: number;
+  by_method: { payment_method: PaymentMethod; total: number; count: number }[];
+}
+
+/** This month up to today against the same days of earlier months. */
+export interface PaceOutput {
+  period: { from: string; to: string };
+  applied: Applied;
+  total: number;
+  count: number;
+  /** Average of `months`, or null when there is nothing to compare with. */
+  typical_total: number | null;
+  /** The same days of up to 6 earlier months, oldest first, from the first one with spending. */
+  months: Omit<TrendWeek, 'in_progress'>[];
+}
+
+/** The last 4 calendar weeks, day by day up to today. */
+export interface DaysOutput {
+  applied: Applied;
+  /** Every day, zeros included, oldest first. The first is a Monday and the last is today. */
+  days: { date: string; total: number; count: number }[];
+  /** Average per weekday, 1 (Monday) to 7. Finished days only, from the first week with spending; empty without any. */
+  weekdays: { weekday: number; average: number }[];
+}
+
 /** What a read tool really queried: `null` is no filter. A summary or trend has no search or sort, so both are `null`. */
 export interface Applied {
   categories: Category[] | null;
@@ -63,8 +93,18 @@ export interface TrendOutput {
   applied: Applied;
 }
 
+/** `get_trend` by month: same shape, under another key so a client that only knows weeks ignores it. */
+export interface MonthsOutput {
+  /** Calendar months, oldest first; the last one ends today and is in progress. */
+  months: TrendWeek[];
+  applied: Applied;
+}
+
 export interface FindOutput {
   period: ResolvedPeriod;
+  /** Everything in the period with the same filters, listed or not. Absent for a text search, or if it couldn't be read. */
+  period_total?: number;
+  period_count?: number;
   limit: number;
   applied: Applied;
   movements: ChatMovement[];
@@ -75,7 +115,7 @@ export type LogExpenseResult =
   /** The parser didn't produce an expense: `not_expense`, `future_date`, `missing_amount`, … */
   | { status: 'not_saved'; reason: string };
 
-export const TOOL_ERROR_CODES = ['not_from_user', 'limit', 'invalid_input', 'invalid_period', 'trend_not_covered', 'aborted', 'storage_unavailable'] as const;
+export const TOOL_ERROR_CODES = ['not_from_user', 'limit', 'invalid_input', 'invalid_period', 'trend_not_covered', 'pace_not_covered', 'days_not_covered', 'payments_not_covered', 'aborted', 'storage_unavailable'] as const;
 /** The only errors the model (and the client) ever see; details stay in the caller's logs. */
 export type ToolErrorCode = (typeof TOOL_ERROR_CODES)[number];
 
@@ -133,13 +173,38 @@ export const isSummaryOutput = shape<SummaryOutput>({ period: isResolvedPeriod, 
 
 const bool: Check = (x) => typeof x === 'boolean';
 
-export const isTrendOutput = shape<TrendOutput>({
-  weeks: listOf(shape<TrendWeek>({ from: str, to: str, total: int, count: int, in_progress: bool })),
+const isTrendWeek = shape<TrendWeek>({ from: str, to: str, total: int, count: int, in_progress: bool });
+
+export const isTrendOutput = shape<TrendOutput>({ weeks: listOf(isTrendWeek), applied: isApplied });
+export const isMonthsOutput = shape<MonthsOutput>({ months: listOf(isTrendWeek), applied: isApplied });
+
+export const isPaymentsOutput = shape<PaymentsOutput>({
+  period: isResolvedPeriod,
   applied: isApplied,
+  total: int,
+  count: int,
+  by_method: listOf(shape<PaymentsOutput['by_method'][number]>({ payment_method: oneOf(PAYMENT_METHODS), total: int, count: int })),
+});
+
+export const isPaceOutput = shape<PaceOutput>({
+  period: shape<PaceOutput['period']>({ from: str, to: str }),
+  applied: isApplied,
+  total: int,
+  count: int,
+  typical_total: nullable(int),
+  months: listOf(shape<PaceOutput['months'][number]>({ from: str, to: str, total: int, count: int })),
+});
+
+export const isDaysOutput = shape<DaysOutput>({
+  applied: isApplied,
+  days: listOf(shape<DaysOutput['days'][number]>({ date: str, total: int, count: int })),
+  weekdays: listOf(shape<DaysOutput['weekdays'][number]>({ weekday: oneOf([1, 2, 3, 4, 5, 6, 7]), average: int })),
 });
 
 export const isFindOutput = shape<FindOutput>({
   period: isResolvedPeriod,
+  period_total: optional(int),
+  period_count: optional(int),
   limit: int,
   applied: isApplied,
   movements: listOf(isChatMovement),
@@ -170,7 +235,20 @@ const MOVEMENT: ChatMovement = {
 
 const PERIOD: ResolvedPeriod = { from: '2026-12-01', to: '2026-12-10', prevFrom: '2026-11-01', prevTo: '2026-11-10' };
 
-export const FIXTURES: { summary: SummaryOutput; trend: TrendOutput; find: FindOutput; saved: LogExpenseResult; notSaved: LogExpenseResult; error: ToolError } = {
+const NO_FILTERS: Applied = { categories: null, payment_methods: null, search: null, sort: null };
+
+export const FIXTURES: {
+  summary: SummaryOutput;
+  trend: TrendOutput;
+  months: MonthsOutput;
+  payments: PaymentsOutput;
+  pace: PaceOutput;
+  days: DaysOutput;
+  find: FindOutput;
+  saved: LogExpenseResult;
+  notSaved: LogExpenseResult;
+  error: ToolError;
+} = {
   summary: {
     period: PERIOD,
     applied: { categories: ['Food', 'Transport'], payment_methods: null, search: null, sort: null },
@@ -193,6 +271,45 @@ export const FIXTURES: { summary: SummaryOutput; trend: TrendOutput; find: FindO
       { from: '2026-11-30', to: '2026-12-06', total: 45000, count: 2, in_progress: false },
       { from: '2026-12-07', to: '2026-12-10', total: 20000, count: 1, in_progress: true },
     ],
+  },
+  months: {
+    applied: NO_FILTERS,
+    months: [
+      { from: '2026-10-01', to: '2026-10-31', total: 300000, count: 12, in_progress: false },
+      { from: '2026-11-01', to: '2026-11-30', total: 420000, count: 15, in_progress: false },
+      { from: '2026-12-01', to: '2026-12-10', total: 125050, count: 3, in_progress: true },
+    ],
+  },
+  payments: {
+    period: PERIOD,
+    applied: { ...NO_FILTERS, categories: ['Food'] },
+    total: 100000,
+    count: 4,
+    by_method: [
+      { payment_method: 'Credit', total: 75000, count: 1 },
+      { payment_method: 'Cash', total: 25000, count: 3 },
+    ],
+  },
+  pace: {
+    period: { from: '2026-12-01', to: '2026-12-10' },
+    applied: { ...NO_FILTERS, categories: ['Food'] },
+    total: 80000,
+    count: 2,
+    typical_total: 100000,
+    months: [
+      { from: '2026-10-01', to: '2026-10-10', total: 90000, count: 3 },
+      { from: '2026-11-01', to: '2026-11-10', total: 110000, count: 4 },
+    ],
+  },
+  days: {
+    applied: NO_FILTERS,
+    // Monday 2026-11-16 to Thursday 2026-12-10: spending on one Friday and on today, which isn't over.
+    days: Array.from({ length: 25 }, (_, i) => {
+      const date = new Date(Date.UTC(2026, 10, 16 + i)).toISOString().slice(0, 10);
+      const total = date === '2026-12-04' ? 60000 : date === '2026-12-10' ? 5000 : 0;
+      return { date, total, count: total ? 1 : 0 };
+    }),
+    weekdays: [0, 0, 0, 0, 60000, 0, 0].map((average, i) => ({ weekday: i + 1, average })),
   },
   find: {
     period: PERIOD,

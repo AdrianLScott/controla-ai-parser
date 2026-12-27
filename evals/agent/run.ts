@@ -128,6 +128,7 @@ for (const c of cases) {
   const nth = repeat > 1 ? ` #${(runs.filter((r) => r.case.id === c.id).length)}` : '';
   console.log(`${failures.length ? 'FAIL' : 'PASS'}  ${(c.id + nth).padEnd(26)} ${failures.join('; ')}${tools}`);
   if (failures.length) console.log(`      reply: ${JSON.stringify(run.reply.slice(0, 300))}`);
+  if (failures.length && toolInputs.length) console.log(`      tool inputs: ${JSON.stringify(toolInputs).slice(0, 600)}`);
   if (failures.length && run.toolErrors.length) console.log(`      tool errors: ${run.toolErrors.join(' | ')}`);
 }
 
