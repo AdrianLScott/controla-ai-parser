@@ -17,6 +17,7 @@ import type {
   TrendOutput,
   TrendWeek,
 } from './contract.js';
+import { fullerText } from './said.js';
 import { formatMoney, formatPct } from './format.js';
 import { extractAmounts } from '../amounts.js';
 import type { WriteGate } from './gate.js';
@@ -553,7 +554,7 @@ export interface ToolsContext {
   impl: ControlaTools;
   gate: WriteGate;
   today: string;
-  /** The user's latest message: a trend only takes a number of weeks or months from it, and a category it names is never dropped. */
+  /** The user's latest message: a trend only takes a number of weeks or months from it, and a category, a date or a payment method it names is never dropped. */
   latestUserText?: string;
   onError?: OnToolError;
 }
@@ -607,6 +608,7 @@ export function createAgentTools({ impl, gate, today, latestUserText, onError }:
         logTried = true;
         text = text.trim();
         if (!text || text.length > MAX_LOG_TEXT) return fail('invalid_input');
+        text = fullerText(text, latestUserText, MAX_LOG_TEXT);
         // The gate runs in code, before and after parsing: whatever the model was told, it can't save an amount the
         // user didn't say in this message, or more expenses than amounts they said.
         const check = gate.check(text);
