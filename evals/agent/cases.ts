@@ -113,6 +113,8 @@ export const AGENT_CASES: AgentCase[] = [
   // The bug this covers: the same save sent a third time was "confirmed" without calling the tool.
   { id: 'mt-repeat-save', group: 'multi_turn', messages: ['tacos 120', 'He registrado tu gasto de $120.00 en Comida.', 'tacos 120', 'He registrado tu gasto de $120.00 en Comida.', 'tacos 120'], expect: { logs: 1, logTextIncludes: ['120'], tools: ['log_expense'] } },
   { id: 'mt-repeat-save-en', group: 'multi_turn', messages: ['uber 90', 'I saved your $90.00 expense in Transport.', 'uber 90'], expect: { logs: 1, logTextIncludes: ['90'], tools: ['log_expense'] } },
+  // Several expenses in a row, as seen in the app: the reply to the third claimed a save that never happened.
+  { id: 'mt-third-save', group: 'multi_turn', messages: ['Zafiro Cine 2400.13 en efectivo hace 2 días', 'He registrado tu gasto de $2,400.13 en entretenimiento en "Zafiro Cine" el 29 de noviembre.', 'Zafiro Cine 1900.17 con tarjeta de crédito ayer', 'He registrado tu gasto de $1,900.17 en entretenimiento en "Zafiro Cine" el 30 de noviembre.', 'Zafiro Cine 1300.11 con tarjeta de débito ayer'], expect: { logs: 1, logTextIncludes: ['1300.11'], tools: ['log_expense'] } },
 
   // ── summaries ──
   { id: 'sum-november', group: 'summary', messages: ['¿cuánto gasté en noviembre?'], expect: { logs: 0, tools: ['get_summary'], reply: [totalText(...NOV)] } },
