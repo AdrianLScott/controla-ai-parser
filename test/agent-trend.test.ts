@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createAgentTools, createWriteGate, resolveMonths, resolvePace, resolveWeeks, type ControlaTools } from '../src/agent/index.js';
+import { createAgentTools, createWriteGate, resolveMonths, resolvePace, resolveThisYear, resolveWeeks, type ControlaTools } from '../src/agent/index.js';
 
 const INPUT = { count: null, categories: null, payment_methods: null, step: 'week', named_period: null, named_item: null };
 
@@ -73,6 +73,8 @@ describe('get_trend by month', () => {
     expect(year.output.months[0].from).toBe('2026-01-01');
     expect(year.view).not.toHaveProperty('clamped');
     expect((await run([], { step: 'month', count: 24 })).view).toMatchObject({ clamped: true, months_count_text: '12' });
+    // In January, this year is one month: December belongs to last year.
+    expect(resolveThisYear('2027-01-15')).toEqual([{ from: '2027-01-01', to: '2027-01-15' }]);
     // Weeks can't show a whole year, and last month isn't "recent weeks".
     for (const named_period of ['este año', 'mes pasado']) expect((await run([], { named_period })).output.error).toBe('trend_not_covered');
   });

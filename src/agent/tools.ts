@@ -21,7 +21,7 @@ import { formatMoney, formatPct } from './format.js';
 import { extractAmounts } from '../amounts.js';
 import type { WriteGate } from './gate.js';
 import { daily, fromFirstSpend, highestLowest, pace } from './insights.js';
-import { MAX_MONTHS, PERIOD_PRESETS, resolveMonths, resolvePace, resolvePeriod, resolveWeeks, type Period, type ResolvedPeriod, type Week } from './period.js';
+import { PERIOD_PRESETS, resolveMonths, resolvePace, resolvePeriod, resolveThisYear, resolveWeeks, type Period, type ResolvedPeriod, type Week } from './period.js';
 
 /**
  * The chat's tools. The caller (the backend) injects plain async functions that do the storage work, already
@@ -111,6 +111,8 @@ const ERROR_HINTS: Record<ToolErrorCode, string> = {
     'No trend was made. Tell the user in one sentence that the trend only covers recent weeks or months up to today, by category or payment method. Give no amounts.',
   pace_not_covered:
     'Nothing was compared. Tell the user in one sentence that this only compares the current month with their usual spending, by category or payment method. Give no amounts.',
+  payments_not_covered:
+    'Nothing was compared. Tell the user in one sentence that payment methods can only be compared for all their spending or by category. Give no amounts.',
   days_not_covered:
     'Nothing was found. Tell the user in one sentence that spending by day only covers the last 4 weeks, by category or payment method. Give no amounts.',
   aborted: 'The request was cancelled.',
@@ -169,7 +171,7 @@ const Asked = {
     .describe('The thing the user wants this for, copied, when it is not a category or payment method ("tacos", "uber", "oxxo"); else null'),
 };
 
-export const PaymentsInput = z.object({ named_period: Asked.named_period, period: PeriodInput, categories: Filters.categories });
+export const PaymentsInput = z.object({ ...Asked, period: PeriodInput, categories: Filters.categories });
 export const PaceInput = z.object({ ...Asked, ...Filters });
 export const DaysInput = z.object({ ...Asked, ...Filters });
 
@@ -249,6 +251,14 @@ function covered(input: AskedIn, recent: keyof typeof RECENT_WORDS, today: strin
   return named.categories || named.payment_methods ? named : undefined;
 }
 
+const PAYMENT_WORDS = new Set([...PAYMENT_METHODS.flatMap((m) => [...words(FILTER_WORDS[m])]), ...words('o or y and metodo metodos forma formas pago pagos payment payments method methods')]);
+
+/** The categories of a payment split, or undefined for a thing that isn't one. The methods compared are not the item. */
+function coveredPayments({ named_item, categories }: z.infer<typeof PaymentsInput>, today: string): { categories: Category[] | null } | undefined {
+  const item = given(named_item) ? named_item!.split(/[\s,]+/).filter((w) => !w || !namesOnly(w, PAYMENT_WORDS)).join(' ') : null;
+  return covered({ named_period: null, named_item: item, categories, payment_methods: null }, 'month', today);
+}
+
 const MONTHS = ['enero january', 'febrero february', 'marzo march', 'abril april', 'mayo may', 'junio june', 'julio july', 'agosto august', 'septiembre setiembre september', 'octubre october', 'noviembre november', 'diciembre december'].map(words);
 const MONTH_FILLER = 'en in de del of el la mes month this este';
 
@@ -280,7 +290,7 @@ function trendWindow(input: z.infer<typeof TrendInput>, today: string, said?: st
   const thisYear = input.step === 'month' && isThisYear(input.named_period);
   const filters = input.step === 'day' ? undefined : covered(thisYear ? { ...input, named_period: null } : input, input.step, today);
   if (!filters) return undefined;
-  if (thisYear) return { unit: 'month', asked: null, spans: resolveMonths(today, Math.min(Number(today.slice(5, 7)), MAX_MONTHS)), filters };
+  if (thisYear) return { unit: 'month', asked: null, spans: resolveThisYear(today), filters };
   // The model sometimes makes up a number ("the last 4 weeks"): only one the user wrote counts.
   const wrote = (n: number) => said === undefined || extractAmounts(said).includes(n * 100);
   const asked = [input.count, countIn(input.named_period)].find((n) => n !== null && wrote(n)) ?? null;
@@ -661,7 +671,9 @@ export function createAgentTools({ impl, gate, today, latestUserText, onError }:
         const month = monthNamed(input.named_period, today);
         const period = month ? resolvePeriod({ month }, today) : resolve(input.period, today);
         if (!period) return fail('invalid_period');
-        const categories = filterOrNull(input.categories);
+        const filters = coveredPayments(input, today);
+        if (!filters) return fail('payments_not_covered');
+        const { categories } = filters;
         return guard('get_payment_split', abortSignal, async () => {
           const by_method = (await impl.getPayments({ period, categories }, { abortSignal })).filter((m) => m.total > 0).sort((a, b) => b.total - a.total);
           return {

@@ -66,6 +66,9 @@ export const MIN_MONTHS = 2;
 export const MAX_MONTHS = 12;
 export const DEFAULT_MONTHS = 6;
 
+/** January to now, oldest first: one month in January, so last year never shows up in "this year". */
+export const resolveThisYear = (today: string): Week[] => resolveMonths(today, MAX_MONTHS).filter((m) => m.from >= `${today.slice(0, 4)}-01-01`);
+
 /** The last `n` calendar months, oldest first; the last one ends today. `n` is clamped to MIN_MONTHS..MAX_MONTHS. */
 export function resolveMonths(today: string, n: number | null = DEFAULT_MONTHS): Week[] {
   if (!isIsoDate(today)) throw new RangeError(`Not a YYYY-MM-DD date: ${today}`);

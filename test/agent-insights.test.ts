@@ -73,6 +73,15 @@ describe('spending days', () => {
 });
 
 describe('payment split', () => {
+  it('filters by a category named as the item, ignores the methods compared, and refuses anything else', async () => {
+    const period = { preset: 'this_month', month: null, last_days: null, from: null, to: null };
+    const split = async (named_item: string) => (await run('get_payment_split', { getPayments: async () => [] }, { period, named_item })).output;
+    expect((await split('la comida')).applied.categories).toEqual(['Food']);
+    for (const item of ['tarjeta o efectivo', 'con tarjeta, en efectivo', 'gastos']) expect((await split(item)).applied.categories).toBeNull();
+    expect((await split('tacos')).error).toBe('payments_not_covered');
+    expect((await split('tacos con tarjeta')).error).toBe('payments_not_covered');
+  });
+
   it('uses the month the user named, whatever period the model picked for it', async () => {
     const period = { preset: 'last_month', month: null, last_days: null, from: null, to: null };
     const from = async (named_period: string | null) => (await run('get_payment_split', { getPayments: async () => [] }, { period, named_period })).output.period.from;
