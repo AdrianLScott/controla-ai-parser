@@ -45,16 +45,18 @@ describe('pace', () => {
 });
 
 describe('a category the user named and the model dropped', () => {
-  const categoriesFor = async (latestUserText: string) => {
+  const categoriesFor = async (latestUserText: string, categories: string[] | null = null) => {
     const impl = { getPace: async ({ windows }) => windows.map((w) => ({ ...w, total: 0, count: 0 })) } as Partial<ControlaTools> as ControlaTools;
     const tool = createAgentTools({ impl, gate: createWriteGate(''), today: '2026-12-10', latestUserText }).get_month_pace as unknown as { execute: (i: unknown, o: object) => Promise<any> };
-    return (await tool.execute(ASKED, {})).applied.categories;
+    return (await tool.execute({ ...ASKED, categories }, {})).applied.categories;
   };
 
   it('becomes the filter', async () => {
     expect(await categoriesFor('¿Voy bien en viajes este mes?')).toEqual(['Travel']);
     expect(await categoriesFor('am I on track on food and in transport?')).toEqual(['Food', 'Transport']);
     expect(await categoriesFor('¿voy bien en comida, viajes y transporte?')).toEqual(['Food', 'Transport', 'Travel']);
+    // The model kept only one of the two.
+    expect(await categoriesFor('¿voy bien en comida y transporte?', ['Food'])).toEqual(['Food', 'Transport']);
     // Once the list ends, a loose word is loose again.
     expect(await categoriesFor('¿voy bien en comida este mes con mis compras?')).toEqual(['Food']);
   });

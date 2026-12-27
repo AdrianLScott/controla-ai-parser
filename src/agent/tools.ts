@@ -262,7 +262,7 @@ function covered(input: AskedIn, recent: keyof typeof RECENT_WORDS, today: strin
   const isNow = recent === 'this_month' && monthNamed(input.named_period, today) === today.slice(0, 7);
   if (given(input.named_period) && !isNow && !namesOnly(input.named_period!, RECENT_WORDS[recent])) return undefined;
   const asked = filtersOf(input);
-  const filters = { ...asked, categories: asked.categories ?? saidCategories(said) };
+  const filters = { ...asked, categories: filterOrNull([...new Set([...(asked.categories ?? []), ...(saidCategories(said) ?? [])])]) };
   if (!given(input.named_item)) return filters;
   const item = input.named_item!;
   const used = [...(filters.categories ?? []), ...(filters.payment_methods ?? [])].flatMap((f) => [...words(FILTER_WORDS[f])]);
