@@ -18,7 +18,8 @@ const DATE_NUMBERS = new RegExp(
 );
 
 const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-const wordsOf = (s: string) => plain(s).match(/[a-z0-9]+/g) ?? [];
+/** Letters only: amounts are compared by value, because the model may write "1,900.17" for "1900.17". */
+const wordsOf = (s: string) => plain(s).match(/[a-z]+/g) ?? [];
 const amountsOf = (s: string) => findAmounts(plain(s).replace(DATE_NUMBERS, ' '));
 
 /**
@@ -40,5 +41,6 @@ export function fullerText(text: string, latestUserText: string | undefined, max
     if (i < 0) return text; // another expense in the same message
     left.splice(i, 1);
   }
+  if (left.length) return text; // an amount from an earlier message
   return said;
 }
