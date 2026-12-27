@@ -13,6 +13,9 @@ describe('fullerText', () => {
     ['uber 90', 'el 20 de noviembre uber 90'],
     ['cena doscientos', 'cena doscientos el sábado'],
     ['cafe 45', 'Café 45, antier'],
+    ['movie tickets 210', 'movie tickets 210 may 3rd'],
+    ['tacos 120', 'tacos 120 el 20'],
+    ['tacos 120', 'tacos 120 el 3 de este mes'],
   ])('uses the whole message when %j lost its date or payment', (text, said) => {
     expect(full(text, said)).toBe(said);
   });

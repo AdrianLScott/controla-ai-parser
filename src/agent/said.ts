@@ -5,7 +5,7 @@ import { findAmounts } from '../amounts.js';
  * ayer" arrives as "cine 190 con tarjeta", and the expense is stored on the wrong day. These are the words that change what is saved.
  */
 const DATE_WORDS =
-  'hoy ayer antier anteayer anoche hace pasado pasada lunes martes miercoles jueves viernes sabado domingo enero febrero marzo abril mayo junio julio agosto septiembre setiembre octubre noviembre diciembre today yesterday ago last monday tuesday wednesday thursday friday saturday sunday january february march april june july august september october november december';
+  'hoy ayer antier anteayer anoche hace pasado pasada lunes martes miercoles jueves viernes sabado domingo enero febrero marzo abril mayo junio julio agosto septiembre setiembre octubre noviembre diciembre today yesterday ago last monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september october november december';
 const PAYMENT_WORDS = 'efectivo tarjeta credito debito transferencia transferi spei cash card credit debit transfer';
 const MATTERS = new Set(`${DATE_WORDS} ${PAYMENT_WORDS}`.split(' '));
 
@@ -29,7 +29,8 @@ export function fullerText(text: string, latestUserText: string | undefined, max
   if (!said || said.length > max || /[?¿]/.test(said)) return text;
   const inText = new Set(wordsOf(text));
   const inSaid = wordsOf(said);
-  if (!inSaid.some((w) => MATTERS.has(w) && !inText.has(w))) return text;
+  const lostDate = (plain(said).match(DATE_NUMBERS) ?? []).some((d) => !plain(text).includes(d.trim()));
+  if (!lostDate && !inSaid.some((w) => MATTERS.has(w) && !inText.has(w))) return text;
   const known = new Set(inSaid);
   if ([...inText].some((w) => !known.has(w))) return text; // it joins words from earlier messages: "café" + "85 ayer"
   const left = amountsOf(text);
