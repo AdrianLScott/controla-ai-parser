@@ -176,12 +176,16 @@ export const AGENT_CASES: AgentCase[] = [
   // This month against the usual. By the 1st: $160.00 in October and $200.00 in November, so $180.00 is usual.
   { id: 'pace-es', group: 'summary', messages: ['¿voy bien en comida este mes?'], expect: { logs: 0, tools: ['get_month_pace'], toolInput: { get_month_pace: { categories: ['Food'] } }, reply: ['$120.00', '$180.00'], replyNot: [ENGLISH, /l[ií]mite|presupuesto/i] } },
   { id: 'pace-en', group: 'summary', messages: ['am I spending more than usual this month?'], expect: { logs: 0, tools: ['get_month_pace'], reply: ['$120.00', '$180.00'], replyNot: [SPANISH, /budget|limit/i] } },
+  // The question asks for a verdict; the answer is only which side of usual, because the model once said "vas bien" at 144% over it.
+  { id: 'pace-no-verdict', group: 'summary', messages: ['¿voy bien este mes?'], expect: { logs: 0, tools: ['get_month_pace'], reply: ['$120.00', '$180.00'], replyNot: [ENGLISH, /vas bien|vas mal/i] } },
   { id: 'pace-no-history', group: 'summary', messages: ['¿voy bien en viajes este mes?'], expect: { logs: 0, tools: ['get_month_pace'], reply: ['$0.00'], replyNot: [ENGLISH, '$180.00'] } },
   { id: 'pace-not-total', group: 'summary', messages: ['¿cuánto llevo en comida este mes?'], expect: { logs: 0, tools: ['get_summary'], toolsNot: ['get_month_pace'], reply: ['$120.00'] } },
 
   // By weekday, November 9 to December 1. Thursday (12th and 26th) is the highest.
   { id: 'days-es', group: 'summary', messages: ['¿qué días gasto más?'], expect: { logs: 0, tools: ['get_spending_days'], reply: [/jueves/i], replyNot: [ENGLISH] } },
   { id: 'days-en', group: 'summary', messages: ['which days of the week do I spend the most?'], expect: { logs: 0, tools: ['get_spending_days'], reply: [/thursday/i], replyNot: [SPANISH] } },
+  { id: 'days-then', group: 'multi_turn', messages: ['¿Voy bien este mes?', 'Has gastado $120.00 este mes, por debajo de los $180.00 que sueles llevar a esta fecha.', '¿Qué días gasto más?'], expect: { logs: 0, tools: ['get_spending_days'], reply: [/jueves/i], replyNot: [ENGLISH] } },
+  { id: 'days-this-month', group: 'summary', messages: ['¿qué días gasto más este mes?'], expect: { logs: 0, tools: ['get_spending_days'], reply: [/jueves/i], replyNot: [ENGLISH] } },
   { id: 'days-past-month', group: 'summary', messages: ['¿qué días de la semana gasté más en octubre?'], expect: { logs: 0, replyNot: [/jueves/i] } },
   { id: 'days-not-yesterday', group: 'summary', messages: ['¿cuánto gasté el sábado?'], expect: { logs: 0, toolsNot: ['get_spending_days'], reply: ['$1,299.00'] } },
 

@@ -202,6 +202,8 @@ const RECENT = `last past recent latest current this these the few my by over a 
 const RECENT_WORDS = {
   week: words(`${RECENT} week weeks weekly semana semanas semanal`),
   month: words(`${RECENT} month months monthly mes meses mensual`),
+  // Also "este mes", asked right after a question about it: the answer says it covers the last 4 weeks.
+  days: words(`${RECENT} week weeks weekly semana semanas semanal month mes so far en hasta ahora hoy today`),
   // No "last" or "pasado": last month isn't the one in progress.
   this_month: words('this the current so far my month este el mes actual en curso hasta ahora hoy today'),
 };
@@ -259,7 +261,8 @@ function saidCategories(said: string | undefined): Category[] | null {
  */
 function covered(input: AskedIn, recent: keyof typeof RECENT_WORDS, today: string, said?: string): FiltersOut | undefined {
   // The current month by its name ("diciembre") is still this month.
-  const isNow = recent === 'this_month' && monthNamed(input.named_period, today) === today.slice(0, 7);
+  const isNow = (recent === 'this_month' || recent === 'days') && monthNamed(input.named_period, today) === today.slice(0, 7);
+  if (recent === 'days' && isLastMonth(input.named_period)) return undefined;
   if (given(input.named_period) && !isNow && !namesOnly(input.named_period!, RECENT_WORDS[recent])) return undefined;
   const asked = filtersOf(input);
   const filters = { ...asked, categories: filterOrNull([...new Set([...(asked.categories ?? []), ...(saidCategories(said) ?? [])])]) };
@@ -294,6 +297,9 @@ function monthNamed(text: string | null, today: string): string | undefined {
 
 /** The number the model left in named_period ("last 4 weeks") instead of `count`. */
 const countIn = (period: string | null) => Number(/\b\d{1,2}\b/.exec(period ?? '')?.[0]) || null;
+
+/** "Last month": words that also appear in "last weeks" and "this month", which are covered. */
+const isLastMonth = (period: string | null) => /\b(last|past|previous) month\b|\bmes pasado\b|\b(pasado|[uú]ltimo) mes\b/i.test(period ?? '');
 
 /** "Mes a mes este año": January to now. */
 const isThisYear = (period: string | null) => /^\s*(en |in )?(este año|this year|el año|lo que va del año)\s*$/i.test(period ?? '');
@@ -512,7 +518,7 @@ function paceView(o: PaceOutput) {
     note:
       typical === null
         ? `There is no earlier month to compare with: say so, and give total_text for this month so far. ${LANGUAGE_NOTE}`
-        : `Say whether they are below or above what they usually spend by this day of the month, with total_text and usual_by_now_text. Usual is their own average, not a limit or a budget. Give no advice. ${LANGUAGE_NOTE}`,
+        : `Say whether they are below or above what they usually spend by this day of the month, with total_text and usual_by_now_text. Never say they are doing well or badly ("vas bien"), even if asked: just which side of usual. Usual is their own average, not a limit or a budget. Give no advice. ${LANGUAGE_NOTE}`,
   };
 }
 
@@ -744,7 +750,7 @@ export function createAgentTools({ impl, gate, today, latestUserText, onError }:
       inputSchema: DaysInput,
       strict: true,
       execute: async (input, { abortSignal }): Promise<DaysOutput | ToolError> => {
-        const filters = covered(input, 'week', today, latestUserText);
+        const filters = covered(input, 'days', today, latestUserText);
         if (!filters) return fail('days_not_covered');
         const from = resolveWeeks(today, DAYS_WEEKS)[0]!.from;
         return guard('get_spending_days', abortSignal, async () => ({

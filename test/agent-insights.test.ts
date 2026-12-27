@@ -90,7 +90,9 @@ describe('spending days', () => {
   });
 
   it('refuses a past period or a named item', async () => {
-    for (const input of [{ named_period: 'octubre' }, { named_item: 'tacos' }]) expect((await run('get_spending_days', {}, input)).output.error).toBe('days_not_covered');
+    const getDays: ControlaTools['getDays'] = async () => [];
+    for (const named_period of ['este mes', 'diciembre', 'las últimas 4 semanas', null]) expect((await run('get_spending_days', { getDays }, { named_period })).output.error).toBeUndefined();
+    for (const input of [{ named_period: 'octubre' }, { named_period: 'last month' }, { named_period: 'el mes pasado' }, { named_item: 'tacos' }]) expect((await run('get_spending_days', {}, input)).output.error).toBe('days_not_covered');
   });
 });
 
