@@ -4,12 +4,13 @@ import { findAmounts } from '../amounts.js';
  * The model is told to pass the user's words verbatim, but after earlier saves it often drops the last ones: "cine 190 con tarjeta
  * ayer" arrives as "cine 190 con tarjeta", and the expense is stored on the wrong day. These are the words that change what is saved.
  */
-const DATE_WORDS =
-  'hoy ayer antier anteayer anoche hace pasado pasada lunes martes miercoles jueves viernes sabado domingo enero febrero marzo abril mayo junio julio agosto septiembre setiembre octubre noviembre diciembre today yesterday ago last monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september october november december';
+const MONTHS =
+  'enero febrero marzo abril mayo junio julio agosto septiembre setiembre octubre noviembre diciembre january february march april may june july august september october november december';
+const DATE_WORDS = `hoy ayer antier anteayer anoche hace pasado pasada lunes martes miercoles jueves viernes sabado domingo today yesterday ago last monday tuesday wednesday thursday friday saturday sunday ${MONTHS}`;
 const PAYMENT_WORDS = 'efectivo tarjeta credito debito transferencia transferi spei cash card credit debit transfer';
 const MATTERS = new Set(`${DATE_WORDS} ${PAYMENT_WORDS}`.split(' '));
 
-const MONTH = 'enero|febrero|marzo|abril|mayo|junio|julio|agosto|sep?tiembre|octubre|noviembre|diciembre|january|february|march|april|may|june|july|august|september|october|november|december';
+const MONTH = MONTHS.replaceAll(' ', '|');
 /** Numbers that are part of a date, not an amount: "hace 2 días", "el 20", "3 de noviembre", "two weeks ago", "November 3rd". */
 const DATE_NUMBERS = new RegExp(
   `\\bhace [a-z0-9]+ (dias?|semanas?|mes(es)?)\\b|\\b[a-z0-9]+ (days?|weeks?|months?) ago\\b|\\b(el )?\\d{1,2} de (${MONTH})\\b|\\bel \\d{1,2}\\b(?![.,]\\d)|\\b(${MONTH}) \\d{1,2}(st|nd|rd|th)?\\b`,
