@@ -52,7 +52,7 @@ export function createControlaAgent(o: ControlaAgentOptions) {
   return new ToolLoopAgent({
     model: o.model,
     instructions: agentInstructions({ today: o.today, timeZone: o.timeZone, evalCanary: o.evalCanary }),
-    tools: createAgentTools({ impl: o.tools, gate: createWriteGate(o.latestUserText), today: o.today, onError: o.onToolError }),
+    tools: createAgentTools({ impl: o.tools, gate: createWriteGate(o.latestUserText), today: o.today, latestUserText: o.latestUserText, onError: o.onToolError }),
     stopWhen: isStepCount(MAX_STEPS),
     // The last step can't call tools, so the loop always ends with a reply instead of an empty message.
     prepareStep: ({ stepNumber }) => (stepNumber >= MAX_STEPS - 1 ? { toolChoice: 'none' } : {}),

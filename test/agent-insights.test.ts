@@ -35,8 +35,8 @@ describe('pace', () => {
 
   it('refuses another month, but not the current one by name', async () => {
     const getPace: ControlaTools['getPace'] = async ({ windows }) => windows.map((w) => ({ ...w, total: 1, count: 1 }));
-    for (const named_period of ['noviembre', 'mes pasado', 'last month', '2025']) expect((await run('get_month_pace', { getPace }, { named_period })).output.error).toBe('pace_not_covered');
-    for (const named_period of ['este mes', 'this month', 'null']) expect((await run('get_month_pace', { getPace }, { named_period })).output.total).toBe(1);
+    for (const named_period of ['noviembre', 'mes pasado', 'last month', '2025', 'diciembre 2025']) expect((await run('get_month_pace', { getPace }, { named_period })).output.error).toBe('pace_not_covered');
+    for (const named_period of ['este mes', 'this month', 'null', 'diciembre', 'December 2026']) expect((await run('get_month_pace', { getPace }, { named_period })).output.total).toBe(1);
   });
 
   it('fails when storage leaves out a month', async () => {
@@ -73,6 +73,14 @@ describe('spending days', () => {
 });
 
 describe('payment split', () => {
+  it('uses the month the user named, whatever period the model picked for it', async () => {
+    const period = { preset: 'last_month', month: null, last_days: null, from: null, to: null };
+    const from = async (named_period: string | null) => (await run('get_payment_split', { getPayments: async () => [] }, { period, named_period })).output.period.from;
+    expect(await from('septiembre')).toBe('2026-09-01');
+    expect(await from('March 2025')).toBe('2025-03-01');
+    for (const other of [null, 'last month', '2025', 'octubre y noviembre']) expect(await from(other)).toBe('2026-11-01');
+  });
+
   it('leaves out unused methods and gives shares by amount', async () => {
     const period = { preset: 'this_month', month: null, last_days: null, from: null, to: null };
     const { output, view } = await run('get_payment_split', { getPayments: async () => [{ payment_method: 'Cash', total: 100, count: 5 }, { payment_method: 'Credit', total: 300, count: 1 }, { payment_method: 'Debit', total: 0, count: 0 }] }, { period });

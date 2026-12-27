@@ -139,6 +139,17 @@ describe('get_trend model view', () => {
     for (const input of [{ named_item: 'viajes', categories: ['Food'] }, { named_item: 'tacos' }, { named_item: 'tacos', categories: ['Food'] }]) expect((await run([1, 2], input)).output.error).toBe('trend_not_covered');
   });
 
+  it('ignores a number the user did not write', async () => {
+    const weeks = async (latestUserText: string) => {
+      const impl = { getTrend: async ({ weeks }) => weeks.map((w) => ({ ...w, total: 1, count: 1 })) } as Partial<ControlaTools> as ControlaTools;
+      const tool = createAgentTools({ impl, gate: createWriteGate(''), today: '2026-12-10', latestUserText }).get_trend as unknown as { execute: (i: unknown, o: object) => Promise<any> };
+      return (await tool.execute({ ...INPUT, count: 4 }, {})).weeks.length;
+    };
+    expect(await weeks('weekly trend')).toBe(8);
+    expect(await weeks('the last 4 weeks')).toBe(4);
+    expect(await weeks('las últimas cuatro semanas')).toBe(4);
+  });
+
   it('takes the number from named_period when count is missing', async () => {
     expect((await run([], { count: null, named_period: 'last 4 weeks' })).output.weeks).toHaveLength(4);
   });

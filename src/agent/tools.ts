@@ -18,6 +18,7 @@ import type {
   TrendWeek,
 } from './contract.js';
 import { formatMoney, formatPct } from './format.js';
+import { extractAmounts } from '../amounts.js';
 import type { WriteGate } from './gate.js';
 import { daily, fromFirstSpend, highestLowest, pace } from './insights.js';
 import { MAX_MONTHS, PERIOD_PRESETS, resolveMonths, resolvePace, resolvePeriod, resolveWeeks, type Period, type ResolvedPeriod, type Week } from './period.js';
@@ -156,8 +157,6 @@ export const LogExpenseInput = z.object({
 
 export const SummaryInput = z.object({ period: PeriodInput, ...Filters });
 
-export const PaymentsInput = z.object({ period: PeriodInput, categories: Filters.categories });
-
 /** What was asked, copied rather than judged: `covers` decides in code whether the tool can answer it. */
 const Asked = {
   named_period: z
@@ -170,6 +169,7 @@ const Asked = {
     .describe('The thing the user wants this for, copied, when it is not a category or payment method ("tacos", "uber", "oxxo"); else null'),
 };
 
+export const PaymentsInput = z.object({ named_period: Asked.named_period, period: PeriodInput, categories: Filters.categories });
 export const PaceInput = z.object({ ...Asked, ...Filters });
 export const DaysInput = z.object({ ...Asked, ...Filters });
 
@@ -235,8 +235,10 @@ const namedBy = <T extends Category | PaymentMethod>(all: readonly T[], item: st
  * The filters to use, or undefined when the tool can't answer what was asked: another period, or a thing that isn't a
  * category or payment method. A category the model named but didn't put in the filter becomes the filter.
  */
-function covered(input: AskedIn, recent: keyof typeof RECENT_WORDS): FiltersOut | undefined {
-  if (given(input.named_period) && !namesOnly(input.named_period!, RECENT_WORDS[recent])) return undefined;
+function covered(input: AskedIn, recent: keyof typeof RECENT_WORDS, today: string): FiltersOut | undefined {
+  // The current month by its name ("diciembre") is still this month.
+  const isNow = recent === 'this_month' && monthNamed(input.named_period, today) === today.slice(0, 7);
+  if (given(input.named_period) && !isNow && !namesOnly(input.named_period!, RECENT_WORDS[recent])) return undefined;
   const filters = filtersOf(input);
   if (!given(input.named_item)) return filters;
   const item = input.named_item!;
@@ -245,6 +247,18 @@ function covered(input: AskedIn, recent: keyof typeof RECENT_WORDS): FiltersOut 
   if (used.length) return undefined;
   const named = { categories: namedBy(CATEGORIES, item), payment_methods: namedBy(PAYMENT_METHODS, item) };
   return named.categories || named.payment_methods ? named : undefined;
+}
+
+const MONTHS = ['enero january', 'febrero february', 'marzo march', 'abril april', 'mayo may', 'junio june', 'julio july', 'agosto august', 'septiembre setiembre september', 'octubre october', 'noviembre november', 'diciembre december'].map(words);
+const MONTH_FILLER = 'en in de del of el la mes month this este';
+
+/** `YYYY-MM` when the text is just one month's name, in the current year unless it gives another; else undefined. */
+function monthNamed(text: string | null, today: string): string | undefined {
+  if (!given(text)) return undefined;
+  const year = /\b20\d{2}\b/.exec(text!)?.[0];
+  const rest = text!.replace(/\b20\d{2}\b/, '');
+  const month = MONTHS.findIndex((names) => namesOnly(rest, new Set([...names, ...words(MONTH_FILLER)])) && [...names].some((n) => rest.toLowerCase().includes(n)));
+  return month < 0 ? undefined : `${year ?? today.slice(0, 4)}-${String(month + 1).padStart(2, '0')}`;
 }
 
 /** The number the model left in named_period ("last 4 weeks") instead of `count`. */
@@ -262,12 +276,14 @@ interface TrendWindow {
 }
 
 /** What a trend shows; undefined when it can't show what was asked. */
-function trendWindow(input: z.infer<typeof TrendInput>, today: string): TrendWindow | undefined {
+function trendWindow(input: z.infer<typeof TrendInput>, today: string, said?: string): TrendWindow | undefined {
   const thisYear = input.step === 'month' && isThisYear(input.named_period);
-  const filters = input.step === 'day' ? undefined : covered(thisYear ? { ...input, named_period: null } : input, input.step);
+  const filters = input.step === 'day' ? undefined : covered(thisYear ? { ...input, named_period: null } : input, input.step, today);
   if (!filters) return undefined;
   if (thisYear) return { unit: 'month', asked: null, spans: resolveMonths(today, Math.min(Number(today.slice(5, 7)), MAX_MONTHS)), filters };
-  const asked = input.count ?? countIn(input.named_period);
+  // The model sometimes makes up a number ("the last 4 weeks"): only one the user wrote counts.
+  const wrote = (n: number) => said === undefined || extractAmounts(said).includes(n * 100);
+  const asked = [input.count, countIn(input.named_period)].find((n) => n !== null && wrote(n)) ?? null;
   return input.step === 'week'
     ? { unit: 'week', asked, spans: resolveWeeks(today, asked), filters }
     : { unit: 'month', asked, spans: resolveMonths(today, asked), filters };
@@ -481,6 +497,8 @@ export interface ToolsContext {
   impl: ControlaTools;
   gate: WriteGate;
   today: string;
+  /** The user's latest message: a trend only takes a number of weeks or months from it. Not checked when absent. */
+  latestUserText?: string;
   onError?: OnToolError;
 }
 
@@ -503,7 +521,7 @@ function every(spans: Week[], totals: TrendTotals[]): TrendTotals[] {
   });
 }
 
-export function createAgentTools({ impl, gate, today, onError }: ToolsContext) {
+export function createAgentTools({ impl, gate, today, latestUserText, onError }: ToolsContext) {
   const guard = async <T>(name: string, signal: AbortSignal | undefined, run: () => Promise<T>): Promise<T | ToolError> => {
     if (signal?.aborted) return fail('aborted');
     try {
@@ -575,7 +593,7 @@ export function createAgentTools({ impl, gate, today, onError }: ToolsContext) {
       strict: true,
       execute: async (input, { abortSignal }): Promise<TrendOutput | MonthsOutput | ToolError> => {
         // Refused in code, so an unsupported question never gets another period's or another filter's numbers.
-        const window = trendWindow(input, today);
+        const window = trendWindow(input, today, latestUserText);
         if (!window) return fail('trend_not_covered');
         const { filters } = window;
         return guard('get_trend', abortSignal, async () => {
@@ -587,7 +605,7 @@ export function createAgentTools({ impl, gate, today, onError }: ToolsContext) {
       },
       toModelOutput: ({ input, output }) => {
         if (isError(output)) return json(output);
-        const asked = input ? (trendWindow(input as z.infer<typeof TrendInput>, today)?.asked ?? null) : null;
+        const asked = input ? (trendWindow(input as z.infer<typeof TrendInput>, today, latestUserText)?.asked ?? null) : null;
         return json('weeks' in output ? trendView('week', asked, output.weeks) : trendView('month', asked, output.months));
       },
     }),
@@ -639,7 +657,9 @@ export function createAgentTools({ impl, gate, today, onError }: ToolsContext) {
       inputSchema: PaymentsInput,
       strict: true,
       execute: async (input, { abortSignal }): Promise<PaymentsOutput | ToolError> => {
-        const period = resolve(input.period, today);
+        // A month the user named wins over the period the model picked for it.
+        const month = monthNamed(input.named_period, today);
+        const period = month ? resolvePeriod({ month }, today) : resolve(input.period, today);
         if (!period) return fail('invalid_period');
         const categories = filterOrNull(input.categories);
         return guard('get_payment_split', abortSignal, async () => {
@@ -662,7 +682,7 @@ export function createAgentTools({ impl, gate, today, onError }: ToolsContext) {
       inputSchema: PaceInput,
       strict: true,
       execute: async (input, { abortSignal }): Promise<PaceOutput | ToolError> => {
-        const filters = covered(input, 'this_month');
+        const filters = covered(input, 'this_month', today);
         if (!filters) return fail('pace_not_covered');
         const windows = resolvePace(today);
         return guard('get_month_pace', abortSignal, async () => ({
@@ -679,7 +699,7 @@ export function createAgentTools({ impl, gate, today, onError }: ToolsContext) {
       inputSchema: DaysInput,
       strict: true,
       execute: async (input, { abortSignal }): Promise<DaysOutput | ToolError> => {
-        const filters = covered(input, 'week');
+        const filters = covered(input, 'week', today);
         if (!filters) return fail('days_not_covered');
         const from = resolveWeeks(today, DAYS_WEEKS)[0]!.from;
         return guard('get_spending_days', abortSignal, async () => ({
