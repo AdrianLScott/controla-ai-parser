@@ -54,6 +54,9 @@ describe('a category the user named and the model dropped', () => {
   it('becomes the filter', async () => {
     expect(await categoriesFor('¿Voy bien en viajes este mes?')).toEqual(['Travel']);
     expect(await categoriesFor('am I on track on food and in transport?')).toEqual(['Food', 'Transport']);
+    expect(await categoriesFor('¿voy bien en comida, viajes y transporte?')).toEqual(['Food', 'Transport', 'Travel']);
+    // Once the list ends, a loose word is loose again.
+    expect(await categoriesFor('¿voy bien en comida este mes con mis compras?')).toEqual(['Food']);
   });
 
   it('is not guessed from a loose word, "other", or an exclusion', async () => {

@@ -240,8 +240,16 @@ const namedBy = <T extends Category | PaymentMethod>(all: readonly T[], item: st
 function saidCategories(said: string | undefined): Category[] | null {
   const found = said?.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]+/g) ?? [];
   if (found.some((w) => /^(sin|menos|excepto|salvo|no|not|without|except|but)$/.test(w))) return null;
-  const about = (names: Set<string>) => found.some((w, i) => names.has(w) && /^(en|in|on)$/.test(found[i - 1] ?? ''));
-  return filterOrNull(CATEGORIES.filter((c) => c !== 'Other' && about(words(FILTER_WORDS[c]))));
+  const named = new Set<Category>();
+  // "en comida, viajes y transporte": the preposition reaches every category joined to the first one.
+  let reached = false;
+  for (const w of found) {
+    const category = CATEGORIES.find((c) => c !== 'Other' && words(FILTER_WORDS[c]).has(w));
+    if (/^(en|in|on)$/.test(w)) reached = true;
+    else if (category && reached) named.add(category);
+    else if (!(named.size && /^(y|e|o|u|and|or)$/.test(w))) reached = false;
+  }
+  return filterOrNull(CATEGORIES.filter((c) => named.has(c)));
 }
 
 /**
