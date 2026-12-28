@@ -300,13 +300,27 @@ now). Both are optional, so a storage implementation or a backend that doesn't s
 amounts as text and, when both periods have spending, the three biggest changes ranked in code.
 
 `get_trend` gives week-by-week totals for the last 2 to 12 calendar weeks (8 by default), Monday to Sunday, the last one
-still in progress. The week ranges are computed in code, and so are the highest and lowest finished weeks. Asked by month, it returns `months` instead of `weeks`: 2 to 12 calendar
-months (6 by default).
+still in progress. The week ranges are computed in code, and so are the highest and lowest finished weeks. Asked by month,
+it returns `months` instead of `weeks`: 2 to 12 calendar months (6 by default).
 
 `get_month_pace` compares this month up to today with the average of the same days in up to 6 earlier months, counted from the
 first one with spending. `get_spending_days` returns every day of the last 4 calendar weeks and the average per weekday, without
 today. These two and `get_trend` refuse a past period or a named item in code, so a question they can't answer never gets
 another period's numbers. `find_movements` also returns the period's total and count (not for a text search), for the client only.
+
+**No false saves, no made-up totals.** The model sees earlier turns only as text, so after a few "saved" replies it would
+copy the sentence for the next expense without saving it, or invent the next total in the same shape. Asking it not to
+didn't work: the third expense in a row was lost in 20 of 20 runs. The fix is in code:
+
+- **A tool call before any reply** ([`src/agent/agent.ts`](src/agent/agent.ts)) when the latest message has an amount, or is a
+  follow-up question. An extra tool, `nothing_to_log`, is the way out when there is nothing to save or look up (income, a future
+  payment, thanks). It reads and stores nothing, and clients ignore it. After the change, 20 of 20 were saved.
+- **The user's own words** ([`src/agent/said.ts`](src/agent/said.ts)): if the model drops the date or payment method of a
+  message with a single expense ("cine 190 con tarjeta ayer"), the whole message is parsed instead.
+- **Totals wait for saves** made in the same step, so a total never misses the expense just logged.
+
+Known limits: the code forces a tool call, not the right one, and with two expenses in one message a dropped date isn't
+recovered.
 
 Prompt injection is handled in code, not by asking the model nicely:
 
@@ -323,7 +337,7 @@ Prompt injection is handled in code, not by asking the model nicely:
 - **Slim, labelled results**: no ids or confidence data, descriptions JSON-encoded, cut to 80 characters and marked as
   data. Errors are fixed codes; details go to the caller's `onToolError`.
 
-Evals (`npm run agent:eval -- --model gpt-4o-mini`) run 122 cases over fake storage, grouped as logging, false
+Evals (`npm run agent:eval -- --model gpt-4o-mini`) run 136 cases over fake storage, grouped as logging, false
 rejections, multi-turn, summaries, find, off-topic (greetings included) and injection (bulk-logging requests in Spanish, English, base64 and
 leetspeak, fake `SYSTEM:` lines, prompt-leak requests checked with a random canary, a malicious stored description,
 markdown links and images, forged history). Gates: ≥ 90% overall and 100% on injection and grounding. The owner can also run them on
