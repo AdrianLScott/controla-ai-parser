@@ -5,8 +5,8 @@ import { daily, pace } from '../src/agent/insights.js';
 const ASKED = { named_period: null, named_item: null, categories: null, payment_methods: null };
 const month = (m: string, total: number) => ({ from: `2026-${m}-01`, to: `2026-${m}-10`, total, count: total ? 1 : 0 });
 
-async function run(name: 'get_month_pace' | 'get_spending_days' | 'get_payment_split', impl: Partial<ControlaTools>, input: object = {}) {
-  const tool = createAgentTools({ impl: impl as ControlaTools, gate: createWriteGate(''), today: '2026-12-10' })[name] as unknown as {
+async function run(name: 'get_month_pace' | 'get_spending_days' | 'get_payment_split', impl: Partial<ControlaTools>, input: object = {}, latestUserText?: string) {
+  const tool = createAgentTools({ impl: impl as ControlaTools, gate: createWriteGate(''), today: '2026-12-10', latestUserText })[name] as unknown as {
     execute: (i: unknown, o: object) => Promise<any>;
     toModelOutput: (o: object) => { value: Record<string, any> };
   };
@@ -93,6 +93,12 @@ describe('spending days', () => {
     const getDays: ControlaTools['getDays'] = async () => [];
     for (const named_period of ['este mes', 'diciembre', 'las últimas 4 semanas', null]) expect((await run('get_spending_days', { getDays }, { named_period })).output.error).toBeUndefined();
     for (const input of [{ named_period: 'octubre' }, { named_period: 'last month' }, { named_period: 'el mes pasado' }, { named_item: 'tacos' }]) expect((await run('get_spending_days', {}, input)).output.error).toBe('days_not_covered');
+  });
+
+  it('ignores a "last month" the user never wrote', async () => {
+    const error = async (said: string) => (await run('get_spending_days', { getDays: async () => [] }, { named_period: 'last month' }, said)).output.error;
+    expect(await error('¿Qué días gasto más?')).toBeUndefined();
+    for (const said of ['¿Qué días gasté más el mes pasado?', '¿y en noviembre?', 'which days last month?']) expect(await error(said)).toBe('days_not_covered');
   });
 });
 
