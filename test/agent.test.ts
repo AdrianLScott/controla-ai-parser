@@ -274,6 +274,24 @@ describe('createControlaAgent', () => {
     expect(plain.tools).not.toContain('nothing_to_log');
   });
 
+  it('requires a tool call for a question that follows an earlier answer, so its amounts are never made up', async () => {
+    const choice = async (latestUserText: string, earlier = true) => {
+      const s = scripted([[{ tool: 'nothing_to_log', input: { reason: 'other_topic' } }], 'ok']);
+      const orig = s.model.doGenerate.bind(s.model);
+      let first: unknown;
+      s.model.doGenerate = async (o) => {
+        first ??= o.toolChoice;
+        return orig(o);
+      };
+      const before = [{ role: 'user' as const, content: '¿cuánto gasté en noviembre?' }, { role: 'assistant' as const, content: 'En noviembre gastaste $785.00.' }];
+      await createControlaAgent({ ...BASE, model: s.model, tools: fakeTools(), latestUserText }).generate({ messages: [...(earlier ? before : []), { role: 'user', content: latestUserText }] });
+      return first;
+    };
+    for (const text of ['¿y en transporte?', 'y en transporte', 'and on transport', 'What about food']) expect(await choice(text)).toEqual({ type: 'required' });
+    for (const text of ['gracias', 'yogurt', 'en efectivo']) expect(await choice(text)).toEqual({ type: 'auto' });
+    expect(await choice('¿qué puedes hacer?', false)).toEqual({ type: 'auto' });
+  });
+
   it('lets a message with an amount and nothing to log reach a reply, without saving', async () => {
     const { impl, s, outputs } = await run([[{ tool: 'nothing_to_log', input: { reason: 'income' } }], 'Por ahora solo registro gastos.'], 'me pagaron 5000');
     expect(outputs[0]!.output).toEqual({ status: 'nothing_saved', reason: 'income' });

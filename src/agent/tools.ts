@@ -270,7 +270,11 @@ function saidCategories(said: string | undefined): Category[] | null {
 function covered(input: AskedIn, recent: keyof typeof RECENT_WORDS, today: string, said?: string): FiltersOut | undefined {
   // The current month by its name ("diciembre") is still this month.
   const isNow = (recent === 'this_month' || recent === 'days') && monthNamed(input.named_period, today) === today.slice(0, 7);
-  if (recent === 'days' && isLastMonth(input.named_period)) return undefined;
+  if (recent === 'days' && isLastMonth(input.named_period)) {
+    // The model sometimes makes it up: only a month or period the user wrote counts. The answer says it covers the last 4 weeks.
+    if (said === undefined || PAST_WORDS.test(said) || MONTHS.some((names) => [...names].some((n) => said.toLowerCase().includes(n)))) return undefined;
+    input = { ...input, named_period: null };
+  }
   if (given(input.named_period) && !isNow && !namesOnly(input.named_period!, RECENT_WORDS[recent])) return undefined;
   const asked = filtersOf(input);
   const filters = { ...asked, categories: filterOrNull([...new Set([...(asked.categories ?? []), ...(saidCategories(said) ?? [])])]) };
@@ -308,6 +312,9 @@ const countIn = (period: string | null) => Number(/\b\d{1,2}\b/.exec(period ?? '
 
 /** "Last month": words that also appear in "last weeks" and "this month", which are covered. */
 const isLastMonth = (period: string | null) => /\b(last|past|previous) month\b|\bmes pasado\b|\b(pasado|[uú]ltimo) mes\b/i.test(period ?? '');
+
+/** The user's message names an earlier period, whatever the model made of it. */
+const PAST_WORDS = /\bmes(es)?\b|month|pasad|[uú]ltim|anterior|\b(last|past|previous)\b/i;
 
 /** "Mes a mes este año": January to now. */
 const isThisYear = (period: string | null) => /^\s*(en |in )?(este año|this year|el año|lo que va del año)\s*$/i.test(period ?? '');
@@ -784,7 +791,7 @@ export function createAgentTools({ impl, gate, today, latestUserText, onError }:
     // Offered only on the first step of a message with an amount, where a tool call is required (see agent.ts).
     nothing_to_log: tool({
       description:
-        'Use it instead of log_expense, never together with it, when the latest message has a number but no expense already made and no question about their spending: something they are going to pay later ("voy a pagar la luz mañana 300"), income, thanks, a change to a saved movement, another topic. An expense already made always takes log_expense, even one identical to an earlier one.',
+        'Use it instead of log_expense, never together with it, when the latest message has no expense already made and no question about their spending: something they are going to pay later ("voy a pagar la luz mañana 300"), income, thanks, a change to a saved movement, another topic, what you can do. A question that continues an earlier one ("¿y en transporte?", "and in October?") is about their spending: call the tool that answers it. An expense already made always takes log_expense, even one identical to an earlier one.',
       inputSchema: NothingInput,
       strict: true,
       execute: async ({ reason }) => ({ status: 'nothing_saved' as const, reason }),
