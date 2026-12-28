@@ -307,6 +307,12 @@ describe('createControlaAgent', () => {
     expect(order).toEqual(['saved', 'read']);
   });
 
+  it('parses the date the user said even when the model leaves it out', async () => {
+    const { impl } = await run([[{ tool: 'log_expense', input: { text: 'uber 90' } }], 'ok'], 'uber 90 ayer');
+    expect(impl.parseExpense).toHaveBeenCalledWith('uber 90 ayer', expect.anything());
+    expect(impl.saveExpense).toHaveBeenCalledTimes(1);
+  });
+
   it("doesn't tell the model to report an earlier expense as failed", async () => {
     const { s, impl } = await run([[{ tool: 'log_expense', input: { text: 'tacos 120' } }, { tool: 'log_expense', input: { text: 'uber 90' } }], 'ok'], 'uber 90');
     expect(impl.saveExpense).toHaveBeenCalledTimes(1);
