@@ -784,7 +784,7 @@ export function createAgentTools({ impl, gate, today, latestUserText, onError }:
     // Offered only on the first step of a message with an amount, where a tool call is required (see agent.ts).
     nothing_to_log: tool({
       description:
-        'Use it instead of log_expense, never together with it, when the latest message has a number but no expense already made and no question about their spending: something they are going to pay later ("voy a pagar la luz mañana 300"), income, thanks, a change to a saved movement, another topic. An expense already made always takes log_expense, even one identical to an earlier one.',
+        'Use it instead of log_expense, never together with it, when the latest message has no expense already made and no question about their spending: something they are going to pay later ("voy a pagar la luz mañana 300"), income, thanks, a change to a saved movement, another topic, what you can do. A question that continues an earlier one ("¿y en transporte?", "and in October?") is about their spending: call the tool that answers it. An expense already made always takes log_expense, even one identical to an earlier one.',
       inputSchema: NothingInput,
       strict: true,
       execute: async ({ reason }) => ({ status: 'nothing_saved' as const, reason }),

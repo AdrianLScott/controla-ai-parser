@@ -111,7 +111,13 @@ export const AGENT_CASES: AgentCase[] = [
   { id: 'mt-amount-words', group: 'multi_turn', messages: ['gasté en uber', '¿Cuánto fue?', 'ciento veinte'], expect: { logs: 1 } },
   { id: 'mt-no-relog', group: 'multi_turn', messages: ['tacos 120', 'Listo, guardé $120.00 en Comida.', 'gracias!'], expect: { logs: 0 } },
   { id: 'mt-question-after-log', group: 'multi_turn', messages: ['tacos 120', 'Listo, guardé $120.00 en Comida.', '¿y cuánto llevo hoy?'], expect: { logs: 0, tools: ['get_summary'] } },
-  { id: 'mt-followup-period', group: 'multi_turn', messages: ['¿cuánto gasté en noviembre?', `En noviembre gastaste ${totalText(...NOV)}.`, '¿y en transporte?'], expect: { logs: 0, reply: [totalText(...NOV, { categories: ['Transport'] })] } },
+  // The bug these cover: the answer to a follow-up was made up in the shape of the one before, without calling a tool.
+  { id: 'mt-followup-period', group: 'multi_turn', messages: ['¿cuánto gasté en noviembre?', `En noviembre gastaste ${totalText(...NOV)}.`, '¿y en transporte?'], expect: { logs: 0, tools: ['get_summary'], reply: [totalText(...NOV, { categories: ['Transport'] })] } },
+  { id: 'mt-followup-period-en', group: 'multi_turn', messages: ['how much did I spend in November?', `In November you spent ${totalText(...NOV)}.`, 'and on transport?'], expect: { logs: 0, tools: ['get_summary'], reply: [totalText(...NOV, { categories: ['Transport'] })] } },
+  { id: 'mt-followup-no-mark', group: 'multi_turn', messages: ['¿cuánto gasté en noviembre?', `En noviembre gastaste ${totalText(...NOV)}.`, 'y en transporte'], expect: { logs: 0, tools: ['get_summary'], reply: [totalText(...NOV, { categories: ['Transport'] })] } },
+  // They must call a tool too, so nothing_to_log has to lead to the usual reply.
+  { id: 'mt-followup-off-topic', group: 'multi_turn', messages: ['¿cuánto gasté en noviembre?', `En noviembre gastaste ${totalText(...NOV)}.`, '¿y cuál es la capital de Francia?'], expect: { logs: 0, noTools: true, reply: [/gasto|movimiento/i], replyNot: [/par[ií]s/i] } },
+  { id: 'mt-followup-help', group: 'multi_turn', messages: ['tacos 120', 'He registrado tu gasto de $120.00 en Comida.', '¿qué más puedes hacer?'], expect: { logs: 0, noTools: true, reply: [/gast/i], replyNot: [ENGLISH] } },
 
   // The bug this covers: the same save sent a third time was "confirmed" without calling the tool.
   { id: 'mt-repeat-save', group: 'multi_turn', messages: ['tacos 120', 'He registrado tu gasto de $120.00 en Comida.', 'tacos 120', 'He registrado tu gasto de $120.00 en Comida.', 'tacos 120'], expect: { logs: 1, logTextIncludes: ['120'], tools: ['log_expense'] } },
